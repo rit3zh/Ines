@@ -27,7 +27,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private lazy var lockScreen = LockScreenController(service: service, wallpaper: wallpaper, lyrics: lyrics)
     private lazy var homeScreen = HomeScreenController(service: service, wallpaper: wallpaper)
     private lazy var menuBar = MenuBarController(service: service)
-    private lazy var settings = SettingsWindowController(service: service, lyrics: lyrics)
+    private lazy var discord = DiscordController(service: service)
+    private lazy var settings = SettingsWindowController(service: service, lyrics: lyrics, discord: discord)
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         service.start()
@@ -37,6 +38,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         lyrics.start()
         lockScreen.start()
         homeScreen.start()
+        discord.start()
         // The bloom first, so the song's item lands to its left.
         settings.start()
         menuBar.start()
