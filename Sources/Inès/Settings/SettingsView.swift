@@ -11,7 +11,7 @@
 import SwiftUI
 
 enum SettingsPane: String, CaseIterable, Identifiable {
-    case general, lockScreen, desktop, menuBar, about
+    case general, lockScreen, desktop, menuBar, discord, about
 
     var id: String { rawValue }
 
@@ -21,6 +21,7 @@ enum SettingsPane: String, CaseIterable, Identifiable {
         case .lockScreen: "Lock Screen"
         case .desktop: "Desktop"
         case .menuBar: "Menu Bar"
+        case .discord: "Discord"
         case .about: "About"
         }
     }
@@ -31,7 +32,22 @@ enum SettingsPane: String, CaseIterable, Identifiable {
         case .lockScreen: "lock.fill"
         case .desktop: "menubar.dock.rectangle"
         case .menuBar: "menubar.rectangle"
+        case .discord: "DiscordMark"
         case .about: "info"
+        }
+    }
+
+    /// The tile's icon: an SF Symbol, or Discord's mark from the asset catalog.
+    var icon: Image {
+        self == .discord ? Image(symbol) : Image(systemName: symbol)
+    }
+
+    /// The tile's fill, top to bottom: the app icon's graphite, or the
+    /// brand colour of a service Inès talks to.
+    var tileColors: [Color] {
+        switch self {
+        case .discord: [Color(red: 0.45, green: 0.52, blue: 1), DiscordStyle.blurple]
+        default: [Color(white: 0.27), Color(white: 0.09)]
         }
     }
 
@@ -39,6 +55,7 @@ enum SettingsPane: String, CaseIterable, Identifiable {
     static let groups: [(heading: String?, panes: [SettingsPane])] = [
         (nil, [.general]),
         ("Interfaces", [.lockScreen, .desktop, .menuBar]),
+        ("Integrations", [.discord]),
         ("Inès", [.about]),
     ]
 }
@@ -114,6 +131,7 @@ struct SettingsSidebar: View {
 struct SettingsDetail: View {
     let service: NowPlayingService
     let lyrics: LyricsController
+    let discord: DiscordController
     let model: SettingsModel
 
     var body: some View {
@@ -123,6 +141,7 @@ struct SettingsDetail: View {
             case .lockScreen: LockScreenPane(service: service, lyrics: lyrics)
             case .desktop: DesktopPane(service: service)
             case .menuBar: MenuBarPane(service: service)
+            case .discord: DiscordPane(service: service, discord: discord)
             case .about: AboutPane()
             }
         }
@@ -138,20 +157,28 @@ struct SettingsDetail: View {
 
 /// The app icon's look, small: a dark rounded tile with a white symbol.
 struct PaneTile: View {
-    let symbol: String
+    let pane: SettingsPane
     var size: CGFloat = 22
 
     var body: some View {
         RoundedRectangle(cornerRadius: size * 0.28, style: .continuous)
-            .fill(LinearGradient(colors: [Color(white: 0.27), Color(white: 0.09)], startPoint: .top, endPoint: .bottom))
+            .fill(LinearGradient(colors: pane.tileColors, startPoint: .top, endPoint: .bottom))
             .overlay {
                 RoundedRectangle(cornerRadius: size * 0.28, style: .continuous)
                     .strokeBorder(.white.opacity(0.14), lineWidth: 0.5)
             }
             .overlay {
-                Image(systemName: symbol)
-                    .font(.system(size: size * 0.5, weight: .semibold))
-                    .foregroundStyle(.white)
+                if pane.symbol == "DiscordMark" {
+                    pane.icon
+                        .resizable()
+                        .scaledToFit()
+                        .frame(width: size * 0.62)
+                        .foregroundStyle(.white)
+                } else {
+                    pane.icon
+                        .font(.system(size: size * 0.5, weight: .semibold))
+                        .foregroundStyle(.white)
+                }
             }
             .frame(width: size, height: size)
     }
@@ -167,7 +194,7 @@ private struct SidebarRow: View {
     var body: some View {
         Button(action: action) {
             HStack(spacing: 9) {
-                PaneTile(symbol: pane.symbol)
+                PaneTile(pane: pane)
                 Text(pane.title)
                     .font(.system(size: 13, weight: isSelected ? .semibold : .regular))
                 Spacer(minLength: 0)
@@ -192,7 +219,7 @@ struct PaneHeader: View {
 
     var body: some View {
         HStack(spacing: 9) {
-            PaneTile(symbol: model.pane.symbol, size: 24)
+            PaneTile(pane: model.pane, size: 24)
             Text(model.pane.title)
                 .font(.system(size: 15, weight: .semibold))
                 .contentTransition(.opacity)
