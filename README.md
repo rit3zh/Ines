@@ -13,6 +13,7 @@ Inès is a macOS menu bar app. It shows the track playing in Spotify or Apple Mu
 - **Lock screen**: animated album artwork, with synced lyrics as an option.
 - **Desktop**: the cover in the centre of the screen, with a sticky player beside it.
 - **Menu bar**: a now playing item with playback controls.
+- **Discord**: what you're listening to on your profile, with the animated cover.
 - **Level bars**: they move with the music, using a system audio tap.
 
 ## Requirements
@@ -39,6 +40,7 @@ Choose the **Inès** scheme and run it. Inès needs these permissions on first l
 ├── Config/              Info.plist and entitlements
 ├── Sources/Inès/
 │   ├── App/             App entry point and delegate
+│   ├── Discord/         Rich Presence over Discord's local socket, animated cover GIFs
 │   ├── Glass/           Liquid glass surfaces
 │   ├── Home/            Desktop cover and sticky player
 │   ├── LockScreen/      Lock screen window and login window monitoring
