@@ -10,13 +10,12 @@ import SwiftUI
 /// with mirrored, blurred sides covering the whole screen (see
 /// `ArtworkCanvas`), or — while it loads, or for albums without one — the
 /// cover screen (`LockCoverScreen`), with a clock and the
-/// password prompt's label drawn in place of the system's own, which it
-/// covers.
+/// password prompt drawn in place of the system's own, which it covers.
 ///
 /// It covers everything, the system's prompt included, so there's only ever
 /// one picture on screen, and the desktop picture is never touched. While the
-/// user is entering their password a small soft opening appears around the
-/// system's password field, so they can see what they type.
+/// user is entering their password, Inès's own field shows over the artwork
+/// (see `LockPasswordField`), with no opening in it.
 ///
 /// Lives in the lock overlay (a window in a SkyLight space above the lock
 /// screen), in the same window as the card, so the card's glass refracts these
@@ -27,15 +26,19 @@ struct LockArtworkLayer: View {
     var isLive: Bool
     /// The main display: the clock and the password prompt are drawn here.
     var isPrimary = true
-    /// The user is entering their password: the system's prompt shows through.
-    var revealsSystemPrompt = false
+    /// The system's password field, mirrored over the artwork.
+    var password = LockPasswordState()
 
     private var isLiveLocked: Bool { isLive && controller.isLocked }
 
     private var showsArtwork: Bool { controller.showsArtwork }
 
+    /// The lyrics are up, beside the cover: on the main display only.
+    private var showsLyrics: Bool { isPrimary && controller.showsLyrics }
+
     private var showsCoverScreen: Bool {
-        showsArtwork && controller.showsCover && controller.still != nil
+        showsArtwork && controller.still != nil
+            && (controller.showsCover || (isPrimary && controller.lyricsNeedCoverScreen))
     }
 
     var body: some View {
@@ -45,16 +48,18 @@ struct LockArtworkLayer: View {
                 backdrop: controller.backdrop,
                 isPrimary: isPrimary,
                 isVisible: showsCoverScreen,
+                showsLyrics: showsLyrics,
                 animatesChanges: controller.coverChangeAnimates,
                 appearsInstantly: controller.coverAppearsUnderVideo
             )
 
             // Its own reveal: a blur fade in (and out), over the cover screen.
+            // It gives way to the cover screen while the lyrics are up.
             ArtworkCanvas(
                 player: controller.player,
                 video: controller.video,
                 isLive: isLiveLocked,
-                isRevealed: showsArtwork,
+                isRevealed: showsArtwork && !showsLyrics,
                 onCoveredScreen: { [controller] in controller.videoDidCoverScreen() }
             )
 
@@ -71,7 +76,7 @@ struct LockArtworkLayer: View {
                             darkness: controller.cardIsOnLight ? 1 : 0,
                             shadowOpacity: 0.35, shadowRadius: 3, shadowY: 1
                         ))
-                        .opacity(revealsSystemPrompt ? 0 : 1)
+                    LockPasswordField(state: password, darkness: controller.cardIsOnLight ? 1 : 0)
                 }
                 .animation(InkModifier.animation, value: controller.clockIsOnLight)
                 .animation(InkModifier.animation, value: controller.cardIsOnLight)
@@ -80,8 +85,6 @@ struct LockArtworkLayer: View {
                 .animation(WallpaperController.fadeAnimation.delay(showsArtwork ? 0.35 : 0), value: showsArtwork)
             }
         }
-        .mask { LockPromptCutout(isOpen: isPrimary && revealsSystemPrompt) }
-        .animation(.easeInOut(duration: 0.3), value: revealsSystemPrompt)
         .allowsHitTesting(false)
     }
 }
@@ -92,12 +95,16 @@ struct LockArtworkLayer: View {
 /// the middle of the screen, between the clock and the card, over a soft
 /// gradient made from its own colours. Comes and goes with a blur fade; a
 /// new cover dissolves in over the last one.
+///
+/// With the lyrics up the cover glides aside to the left, and the cover and
+/// the lyrics column beside it (`lyricsFrame`) are centred together.
 struct LockCoverScreen: View {
     var still: NSImage?
     var backdrop: NSImage?
     /// The clock and the card are on this display: the cover sits between them.
     var isPrimary: Bool
     var isVisible: Bool
+    var showsLyrics = false
     /// A new cover dissolves in over the last (see `DissolvingImage`: the
     /// old one stays opaque underneath, so it never dips to black); false
     /// swaps it in place while nobody can see.
@@ -106,22 +113,58 @@ struct LockCoverScreen: View {
     var appearsInstantly = false
 
     private static let transition = Animation.easeInOut(duration: 0.6)
+    /// The cover gliding aside for the lyrics, and back.
+    static let lyricsAnimation = Animation.spring(response: 0.7, dampingFraction: 0.88)
+
+    /// The lyrics column's width and its gap from the cover, in cover sides
+    /// (measured off the reference: lines wrap at about the cover's width).
+    private static let lyricsWidth: CGFloat = 1.08
+    private static let lyricsGap: CGFloat = 0.12
+    /// Its height: a little more than the cover's, the lines either side
+    /// fading out past its top and bottom edges.
+    private static let lyricsHeight: CGFloat = 1.2
+
+    /// Where the cover sits in a screen of `size`.
+    static func coverFrame(in size: CGSize, isPrimary: Bool, showsLyrics: Bool) -> CGRect {
+        // Between the clock (its digits end ≈25% down) and the compact
+        // card (its top ≈71% down).
+        let side = (size.height * (isPrimary ? 0.36 : 0.5)).rounded()
+        let centerY = size.height * (isPrimary ? 0.475 : 0.5)
+        var centerX = size.width / 2
+        if showsLyrics { centerX -= ((lyricsGap + lyricsWidth) * side / 2).rounded() }
+        return CGRect(x: centerX - side / 2, y: centerY - side / 2, width: side, height: side)
+    }
+
+    /// Where the lyrics go, beside the cover (main display).
+    static func lyricsFrame(in size: CGSize) -> CGRect {
+        let cover = coverFrame(in: size, isPrimary: true, showsLyrics: true)
+        let height = (cover.height * lyricsHeight).rounded()
+        return CGRect(
+            x: (cover.maxX + cover.width * lyricsGap).rounded(),
+            y: (cover.midY - height / 2).rounded(),
+            width: (cover.width * lyricsWidth).rounded(),
+            height: height
+        )
+    }
+
+    /// The lyrics' type size: big and bold, as on the reference.
+    static func lyricsFontSize(in size: CGSize) -> CGFloat {
+        (coverFrame(in: size, isPrimary: true, showsLyrics: true).width * 0.112).rounded()
+    }
 
     var body: some View {
         GeometryReader { geo in
             let w = geo.size.width, h = geo.size.height
-            // Between the clock (its digits end ≈25% down) and the compact
-            // card (its top ≈71% down).
-            let side = (h * (isPrimary ? 0.36 : 0.5)).rounded()
-            let centerY = h * (isPrimary ? 0.475 : 0.5)
+            let frame = Self.coverFrame(in: geo.size, isPrimary: isPrimary, showsLyrics: showsLyrics)
 
             ZStack {
                 CoverGradient(backdrop: backdrop, animatesChanges: animatesChanges)
                     .frame(width: w, height: h)
 
-                cover(side: side)
-                    .position(x: w / 2, y: centerY)
-                    .scaleEffect(isVisible ? 1 : 0.97, anchor: UnitPoint(x: 0.5, y: centerY / max(h, 1)))
+                cover(side: frame.width)
+                    .scaleEffect(isVisible ? 1 : 0.97)
+                    .position(x: frame.midX, y: frame.midY)
+                    .animation(Self.lyricsAnimation, value: showsLyrics)
             }
             .frame(width: w, height: h)
         }
@@ -236,28 +279,5 @@ struct LockPromptLabel: View {
         }
         .lineLimit(1)
         .allowsHitTesting(false)
-    }
-}
-
-/// Opaque everywhere, except — while `isOpen` — a soft pill around the
-/// system's password field (where the prompt's label is, 61pt above the
-/// bottom edge). Everything else, the user picture and name included, stays
-/// covered.
-struct LockPromptCutout: View {
-    var isOpen: Bool
-
-    var body: some View {
-        GeometryReader { geo in
-            Color.black
-                .overlay {
-                    Capsule()
-                        .frame(width: 300, height: 56)
-                        .blur(radius: 12)
-                        .position(x: geo.size.width / 2, y: geo.size.height - 61)
-                        .blendMode(.destinationOut)
-                        .opacity(isOpen ? 1 : 0)
-                }
-                .compositingGroup()
-        }
     }
 }
