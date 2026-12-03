@@ -32,6 +32,13 @@ nonisolated enum ArtworkLoader {
     }
 
     private static func searchITunes(artist: String, album: String) async -> Data? {
+        guard let large = await iTunesArtworkURL(artist: artist, album: album, size: 1200) else { return nil }
+        return await download(large)
+    }
+
+    /// The album's cover on Apple's CDN, at `size` pixels square, from the
+    /// iTunes search (a public URL, for Discord to show).
+    static func iTunesArtworkURL(artist: String, album: String, size: Int) async -> URL? {
         guard !artist.isEmpty || !album.isEmpty else { return nil }
         var components = URLComponents(string: "https://itunes.apple.com/search")!
         components.queryItems = [
@@ -44,10 +51,9 @@ nonisolated enum ArtworkLoader {
               let (data, _) = try? await URLSession.shared.data(from: url),
               let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
               let first = (json["results"] as? [[String: Any]])?.first,
-              let small = first["artworkUrl100"] as? String,
-              let large = URL(string: small.replacingOccurrences(of: "100x100bb", with: "1200x1200bb"))
+              let small = first["artworkUrl100"] as? String
         else { return nil }
-        return await download(large)
+        return URL(string: small.replacingOccurrences(of: "100x100bb", with: "\(size)x\(size)bb"))
     }
 
     private static func isImage(_ data: Data) -> Bool {
