@@ -4,7 +4,8 @@
 //
 //  The sticky player's artwork in one pass (see `StickyArtworkView`):
 //
-//  • The cover fills a square across the card's top. Below it the same
+//  • The cover fills the card's width from the top: a square, or taller
+//    for Apple's tall (3:4) cut, as Canapé's player has it. Below it the same
 //    texture is sampled mirrored, so the art runs on down the card with no
 //    seam: a reflection of its own bottom edge, frame for frame when the
 //    cover is animated.
@@ -25,7 +26,7 @@ using namespace metal;
 /// Must match `StickyArtworkView.Uniforms`.
 struct StickyUniforms {
     float2 viewSize;      // drawable, pixels
-    float coverSide;      // the cover's square at the top, pixels
+    float coverSide;      // the cover's width (the card's), pixels
     float cornerRadius;   // pixels
     float blurRadius;     // at full strength, pixels
     float blurFrom;       // where the blur starts, pixels from the top
@@ -35,9 +36,11 @@ struct StickyUniforms {
     float mixAmount;      // 0: previous texture, 1: current
     float opacity;
     float lift;           // the pointer is over the card: a touch brighter
-    float pad0, pad1, pad2, pad3;
+    float coverHeightCurrent;   // how tall the current picture is laid, pixels
+    float coverHeightPrevious;
+    float pad2, pad3;
     float4 tint;          // the floor colour, rgb
-    float4 cropCurrent;   // the square of the current texture shown: origin xy, size zw (uv)
+    float4 cropCurrent;   // the part of the current texture shown: origin xy, size zw (uv)
     float4 cropPrevious;
 };
 
@@ -54,22 +57,23 @@ vertex StickyVertexOut stickyVertex(uint id [[vertex_id]]) {
 
 constexpr sampler stickySampler(filter::linear, mip_filter::linear, address::clamp_to_edge);
 
-/// The cover's uv at pixel `p`: the square at the top, its mirror image
+/// The cover's uv at pixel `p`: the picture at the top, its mirror image
 /// below it.
-static float2 coverUV(float2 p, float side) {
-    float2 uv = p / side;
+static float2 coverUV(float2 p, float2 size) {
+    float2 uv = p / size;
     if (uv.y > 1.0) uv.y = 2.0 - uv.y;
     return clamp(uv, 0.0, 1.0);
 }
 
-static float4 sampleCover(texture2d<float> art, float4 crop, float2 p, float radius,
+static float4 sampleCover(texture2d<float> art, float4 crop, float height, float2 p, float radius,
                           constant StickyUniforms &u) {
+    float2 laid = float2(u.coverSide, max(height, 1.0));
     float2 size = float2(art.get_width(), art.get_height());
     float texelsPerPixel = (size.x * crop.z) / max(u.coverSide, 1.0);
     float baseLevel = max(0.0, log2(texelsPerPixel));
     float r = radius * texelsPerPixel;
     if (r < 0.75) {
-        return art.sample(stickySampler, crop.xy + coverUV(p, u.coverSide) * crop.zw, level(baseLevel));
+        return art.sample(stickySampler, crop.xy + coverUV(p, laid) * crop.zw, level(baseLevel));
     }
     float lod = max(baseLevel, log2(max(1.0, r * 0.45)) + 0.5);
     float4 sum = 0.0;
@@ -78,7 +82,7 @@ static float4 sampleCover(texture2d<float> art, float4 crop, float2 p, float rad
         float angle = float(i) * 2.39996323;
         // Offsets in card pixels, mirrored like the art itself.
         float2 offset = float2(cos(angle), sin(angle)) * (sqrt(t) * radius);
-        float2 uv = coverUV(p + offset, u.coverSide);
+        float2 uv = coverUV(p + offset, laid);
         sum += art.sample(stickySampler, crop.xy + uv * crop.zw, level(lod));
     }
     return sum / 16.0;
@@ -108,9 +112,9 @@ fragment float4 stickyFragment(StickyVertexOut in [[stage_in]],
     w = w * w * (1.6 - 0.6 * w);
     float radius = u.blurRadius * w;
 
-    float4 color = sampleCover(current, u.cropCurrent, p, radius, u);
+    float4 color = sampleCover(current, u.cropCurrent, u.coverHeightCurrent, p, radius, u);
     if (u.mixAmount < 1.0) {
-        color = mix(sampleCover(previous, u.cropPrevious, p, radius, u), color, u.mixAmount);
+        color = mix(sampleCover(previous, u.cropPrevious, u.coverHeightPrevious, p, radius, u), color, u.mixAmount);
     }
 
     // Sinks into the floor colour towards the foot.
