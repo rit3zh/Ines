@@ -63,6 +63,13 @@ final class NowPlayingService {
     @ObservationIgnored private var motionKey: String?
     @ObservationIgnored private var motionTask: Task<Void, Never>?
     @ObservationIgnored private var observers: [NSObjectProtocol] = []
+    /// Spotify's Liked Songs, as last read or set (see `SpotifyLibrary`),
+    /// by track URI: a refresh shows the heart right away from here while
+    /// the tool is asked again.
+    @ObservationIgnored private var spotifyLiked: [String: Bool] = [:]
+    /// Bumped by every like or unlike, so an answer to a question asked
+    /// before it doesn't undo it.
+    @ObservationIgnored private var spotifyLikeRevision = 0
     #if DEBUG
     @ObservationIgnored private var previewTrack: NowPlaying?
 
@@ -133,7 +140,12 @@ final class NowPlayingService {
         case .cycleRepeat:
             current.repeatMode = current.repeatMode.next(for: source)
         case .toggleFavorite:
-            current.isFavorite = current.isFavorite.map { !$0 }
+            let liked = !(current.isFavorite ?? false)
+            current.isFavorite = liked
+            if source == .spotify {
+                spotifyLiked[current.id] = liked
+                spotifyLikeRevision += 1
+            }
         case .next, .previous:
             break
         }
@@ -141,8 +153,15 @@ final class NowPlayingService {
         lastActive[source] = now
         recompute()
 
+        let trackID = current.id
+        let liked = current.isFavorite ?? false
         Task {
-            await PlayerScripts.send(control, to: source)
+            if case .toggleFavorite = control, source == .spotify {
+                // Not scriptable: through Spotify's own tool.
+                await SpotifyLibrary.setSaved(liked, uri: trackID)
+            } else {
+                await PlayerScripts.send(control, to: source)
+            }
             // The player's own notification usually beats this, but not for every action.
             try? await Task.sleep(for: .milliseconds(300))
             await refresh(source)
@@ -197,7 +216,11 @@ final class NowPlayingService {
             return
         }
         do {
-            let snapshot = try await PlayerScripts.fetch(source)
+            var snapshot = try await PlayerScripts.fetch(source)
+            if source == .spotify, let id = snapshot?.id {
+                snapshot?.isFavorite = spotifyLiked[id]
+                checkSpotifyLiked(id)
+            }
             states[source] = snapshot
             deniedSources.remove(source)
             if snapshot?.isPlaying == true, lastActive[source] == nil {
@@ -212,6 +235,19 @@ final class NowPlayingService {
             NSLog("Inès: couldn't read \(source.displayName): \(error)")
         }
         recompute()
+    }
+
+    /// Asks Spotify whether its track is liked, and shows the answer.
+    private func checkSpotifyLiked(_ id: String) {
+        guard SpotifyLibrary.handles(id) else { return }
+        let revision = spotifyLikeRevision
+        Task {
+            guard let liked = await SpotifyLibrary.isSaved(id), revision == spotifyLikeRevision else { return }
+            spotifyLiked[id] = liked
+            guard states[.spotify]?.id == id, states[.spotify]?.isFavorite != liked else { return }
+            states[.spotify]?.isFavorite = liked
+            recompute()
+        }
     }
 
     private func recompute() {
