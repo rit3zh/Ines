@@ -10,7 +10,8 @@
 //       `LockWallpaper`), invisible on its own;
 //    2. artwork mode's wallpaper: the cover, its mirrors and the blur (see
 //       `LockArtworkLayer`);
-//    3. the now-playing card.
+//    3. the lyrics, beside the cover, while they're up (see `LockLyricsView`);
+//    4. the now-playing card.
 //
 //  Other displays get the artwork alone. One decoder feeds them all (see
 //  `WallpaperPlayer`).
@@ -29,9 +30,11 @@
 //  Locking with artwork mode on: the artwork blur-fades in (the animated
 //  cover, or the cover screen while it loads; see `LockArtworkLayer`), and
 //  the card arrives on top once it's up. The artwork covers the system's
-//  password prompt too; as soon as the user starts typing, the strip around
-//  it opens so they can see the field, and closes again a few seconds after
-//  they stop. Clicking the artwork turns artwork mode off.
+//  password prompt too, and Inès draws its own over it: as soon as the user
+//  starts typing, a field filled with ink comes up where the system's is
+//  (see `LockPasswordField`), following what loginwindow says its field is
+//  doing (see `LoginWindowMonitor`). Clicking the artwork turns artwork mode
+//  off.
 //
 
 import AppKit
@@ -58,12 +61,16 @@ final class LockScreenController {
     private static let cardDelay: TimeInterval = 0.5
     /// Unlocking: the overlay fades rather than cutting out.
     private static let unlockFade: TimeInterval = 0.22
-    /// How long the system's password prompt stays uncovered after the last
-    /// keystroke or click.
-    private static let promptHold: TimeInterval = 8
-    /// Input this soon after the lock (the keystroke that woke the screen)
+    /// Input this soon after the lock (the shortcut that locked the screen)
     /// doesn't count as entering a password.
     private static let promptGrace: TimeInterval = 0.6
+    /// loginwindow hiding its field this soon after a keystroke is the lock's
+    /// own "hidden" arriving late, not the field going away.
+    private static let hideRace: TimeInterval = 0.25
+    /// While the lyrics are up, the players are asked where they are this
+    /// often: a seek in the player doesn't always say so, and the lyrics
+    /// must follow it.
+    private static let lyricsResync: TimeInterval = 3
 
     /// One display's window.
     private final class Surface {
@@ -80,7 +87,9 @@ final class LockScreenController {
 
     private let service: NowPlayingService
     private let wallpaper: WallpaperController
+    private let lyrics: LyricsController
     private var surfaces: [CGDirectDisplayID: Surface] = [:]
+    private let loginWindow = LoginWindowMonitor()
     private var observers: [NSObjectProtocol] = []
     private var baseKey: LockWallpaper.Key?
     private var baseTask: Task<Void, Never>?
@@ -91,15 +100,18 @@ final class LockScreenController {
     private var lastInputAt: TimeInterval = 0
     /// For catching the press, not every poll while held.
     private var mouseWasDown = false
+    /// When the players were last asked where they are, for the lyrics.
+    private var lastResync: TimeInterval = 0
     /// Bumped on every show/hide, so a late callback from the last one is ignored.
     private var generation = 0
     #if DEBUG
     private var isPreviewing = false
     #endif
 
-    init(service: NowPlayingService, wallpaper: WallpaperController) {
+    init(service: NowPlayingService, wallpaper: WallpaperController, lyrics: LyricsController) {
         self.service = service
         self.wallpaper = wallpaper
+        self.lyrics = lyrics
     }
 
     /// The main display's surface: the card, the clock, the password prompt.
@@ -141,6 +153,10 @@ final class LockScreenController {
             }
         })
 
+        loginWindow.onEvent = { [weak self] event in
+            MainActor.assumeIsolated { self?.loginWindowDid(event) }
+        }
+
         trackBaseInputs()
     }
 
@@ -149,11 +165,13 @@ final class LockScreenController {
     private func screenDidLock() {
         service.refreshAll()
         refreshBase()
+        loginWindow.start()
         show()
         LockDiagnostics.lockDidBegin(ownWindows: surfaces.values.map(\.panel.windowNumber))
     }
 
     private func screenDidUnlock() {
+        loginWindow.stop()
         hide()
         // Pick up a wallpaper change now, so it's ready for the next lock.
         refreshBase()
@@ -259,7 +277,7 @@ final class LockScreenController {
         stopTrackingPointer()
         shownAt = ProcessInfo.processInfo.systemUptime
         lastInputAt = 0
-        primary?.model.revealsSystemPrompt = false
+        primary?.model.password = LockPasswordState()
         mouseWasDown = NSEvent.pressedMouseButtons != 0
         let timer = Timer(timeInterval: 1.0 / 30, repeats: true) { [weak self] _ in
             MainActor.assumeIsolated { self?.updatePointer() }
@@ -285,6 +303,7 @@ final class LockScreenController {
         let pressed = NSEvent.pressedMouseButtons != 0
         defer { mouseWasDown = pressed }
         updateSystemPrompt()
+        resyncForLyrics()
         if pressed, !mouseWasDown, !over { clickedLockScreen() }
     }
 
@@ -294,24 +313,53 @@ final class LockScreenController {
     private func clickedLockScreen() {
         let now = ProcessInfo.processInfo.systemUptime
         guard wallpaper.showsArtwork, service.showsMotionArtwork,
-              primary?.model.revealsSystemPrompt == false,
+              primary?.model.password.isShown == false,
               now > shownAt + Self.promptGrace else { return }
         service.setShowsMotionArtwork(false)
     }
 
-    /// Uncovers the system's password prompt while the user is typing their
-    /// password (only *when* the last keystroke was, never which key —
-    /// keystrokes still go to the password field).
+    private func resyncForLyrics() {
+        guard lyrics.isShowing, service.track?.isPlaying == true else { return }
+        let now = ProcessInfo.processInfo.systemUptime
+        guard now - lastResync > Self.lyricsResync else { return }
+        lastResync = now
+        service.refreshAll()
+    }
+
+    /// Brings Inès's password field up at the first keystroke, and inks it
+    /// (only *when* the last keystroke was, never which key — keystrokes
+    /// still go to the system's field). The system's field then stays up
+    /// until the unlock unless loginwindow says otherwise.
     private func updateSystemPrompt() {
         guard let model = primary?.model else { return }
         let now = ProcessInfo.processInfo.systemUptime
         let sinceKey = CGEventSource.secondsSinceLastEventType(.hidSystemState, eventType: .keyDown)
         let keyAt = now - sinceKey
-        if keyAt > shownAt + Self.promptGrace { lastInputAt = max(lastInputAt, keyAt) }
+        guard keyAt > shownAt + Self.promptGrace, keyAt > lastInputAt else { return }
+        lastInputAt = keyAt
+        if !model.password.isShown || !model.password.hasInk {
+            model.password.isShown = true
+            model.password.hasInk = true
+        }
+    }
 
-        let reveals = lastInputAt > 0 && now - lastInputAt < Self.promptHold
-        if model.revealsSystemPrompt != reveals {
-            model.revealsSystemPrompt = reveals
+    private func loginWindowDid(_ event: LoginWindowMonitor.Event) {
+        guard let model = primary?.model, model.isShown else { return }
+        let now = ProcessInfo.processInfo.systemUptime
+        switch event {
+        case .fieldShown:
+            // Only for typing: a Touch ID unlock shows the field for an instant too.
+            if lastInputAt > 0 { model.password.isShown = true }
+        case .fieldHidden:
+            guard now - lastInputAt > Self.hideRace else { return }
+            model.password.isShown = false
+            model.password.hasInk = false
+        case .wrongPassword:
+            // The system empties its field; the next keystroke inks it again.
+            model.password.rejections += 1
+            model.password.hasInk = false
+        case .unknownFinger:
+            model.password.rejections += 1
         }
     }
 
@@ -377,7 +425,9 @@ final class LockScreenController {
         panel.acceptsMouseMovedEvents = true
         panel.ignoresMouseEvents = true
 
-        let host = ClickThroughHostingView(rootView: LockOverlayView(service: service, wallpaper: wallpaper, model: model))
+        let host = ClickThroughHostingView(rootView: LockOverlayView(
+            service: service, wallpaper: wallpaper, lyrics: lyrics, model: model
+        ))
         host.sizingOptions = []
         panel.contentView = host
 
@@ -401,7 +451,8 @@ final class LockScreenController {
     /// every app, so it can be captured (`screencapture -l <id>`) without
     /// locking the Mac or covering the screen. Launch with
     /// `-InesLockPreview YES -InesPreviewCover <img> -InesPreviewStill <img>
-    /// -InesPreviewVideo <mp4>`. Logs each phase as "Inès preview: …".
+    /// -InesPreviewVideo <mp4>` (`-InesPreviewPassword YES` adds the password
+    /// field and a shake). Logs each phase as "Inès preview: …".
     private func runPreview() {
         isPreviewing = true
         let defaults = UserDefaults.standard
@@ -418,7 +469,8 @@ final class LockScreenController {
 
         let wallpaper = wallpaper
         let previewTitle = defaults.string(forKey: "InesPreviewTitle") ?? "Levitating"
-        service.showPreviewTrack(title: previewTitle, artist: "Dua Lipa", artwork: cover)
+        let previewArtist = defaults.string(forKey: "InesPreviewArtist") ?? "Dua Lipa"
+        service.showPreviewTrack(title: previewTitle, artist: previewArtist, artwork: cover)
         Task { @MainActor in
             wallpaper.previewSetLocked(true)
             show()
@@ -433,9 +485,31 @@ final class LockScreenController {
             }
             if let video {
                 NSLog("Inès preview: motion-in")
-                service.showPreviewTrack(title: "Memories", artist: "Conan Gray", artwork: still.flatMap { NSImage(contentsOf: $0) })
+                service.showPreviewTrack(
+                    title: defaults.string(forKey: "InesPreviewMotionTitle") ?? "Memories",
+                    artist: defaults.string(forKey: "InesPreviewMotionArtist") ?? "Conan Gray",
+                    artwork: still.flatMap { NSImage(contentsOf: $0) }
+                )
                 await wallpaper.previewShowMotion(still: still, video: video)
                 try? await Task.sleep(for: .seconds(4))
+            }
+            if defaults.bool(forKey: "InesPreviewPassword") {
+                NSLog("Inès preview: password-in")
+                surface.model.password = LockPasswordState(isShown: true, hasInk: true)
+                try? await Task.sleep(for: .seconds(3))
+                NSLog("Inès preview: password-shake")
+                surface.model.password.rejections += 1
+                surface.model.password.hasInk = false
+                try? await Task.sleep(for: .seconds(2))
+            }
+            if defaults.bool(forKey: "InesPreviewLyrics") {
+                NSLog("Inès preview: lyrics-in")
+                await lyrics.previewShow()
+                NSLog("Inès preview: lyrics-up")
+                try? await Task.sleep(for: .seconds(defaults.double(forKey: "InesPreviewLyricsHold").nonZero ?? 10))
+                NSLog("Inès preview: lyrics-out")
+                lyrics.previewHide()
+                try? await Task.sleep(for: .seconds(3))
             }
             NSLog("Inès preview: off-again")
             wallpaper.previewHide()
@@ -461,14 +535,18 @@ private final class LockOverlayModel {
     var base: LockWallpaper.Slice?
     /// Where the card is, in window points from the top-left corner.
     var cardFrame: CGRect?
-    /// The user is entering their password: the artwork uncovers the
-    /// system's prompt.
-    var revealsSystemPrompt = false
+    /// Where the lyrics are while they're up, in window points.
+    var lyricsFrame: CGRect?
+    /// The system's password field, which Inès draws over the artwork.
+    var password = LockPasswordState()
 
-    /// What takes clicks.
+    /// What takes clicks: the card, and the lyrics (a line seeks there).
     var hitFrames: [CGRect] {
-        guard showsCard, cardIsRevealed, let cardFrame, !cardFrame.isEmpty else { return [] }
-        return [cardFrame]
+        guard cardIsRevealed else { return [] }
+        var frames: [CGRect] = []
+        if showsCard, let cardFrame, !cardFrame.isEmpty { frames.append(cardFrame) }
+        if let lyricsFrame, !lyricsFrame.isEmpty { frames.append(lyricsFrame) }
+        return frames
     }
 }
 
@@ -478,6 +556,7 @@ private struct LockOverlayView: View {
 
     let service: NowPlayingService
     let wallpaper: WallpaperController
+    let lyrics: LyricsController
     let model: LockOverlayModel
     @AppStorage(SettingsKey.cardStyle) private var style: CardStyle = .default
 
@@ -503,9 +582,13 @@ private struct LockOverlayView: View {
                 LockArtworkLayer(
                     controller: wallpaper,
                     isLive: model.isShown,
-                    revealsSystemPrompt: model.revealsSystemPrompt
+                    password: model.password
                 )
                 .frame(width: geo.size.width, height: h)
+
+                if showsLyrics, let track = service.track {
+                    lyricsColumn(track: track, in: geo.size)
+                }
 
                 if model.showsCard, service.track != nil, model.cardIsRevealed {
                     card
@@ -515,8 +598,30 @@ private struct LockOverlayView: View {
             }
             .animation(.siri, value: service.track == nil)
             .animation(NowPlayingCard.modeAnimation, value: artworkIsWallpaper)
+            .animation(LockCoverScreen.lyricsAnimation, value: showsLyrics)
         }
         .ignoresSafeArea()
+    }
+
+    /// The lyrics come with the card, once the artwork is up.
+    private var showsLyrics: Bool {
+        lyrics.isShowing && artworkIsWallpaper && model.cardIsRevealed
+    }
+
+    private func lyricsColumn(track: NowPlaying, in size: CGSize) -> some View {
+        let frame = LockCoverScreen.lyricsFrame(in: size)
+        return LockLyricsView(
+            track: track,
+            lyrics: lyrics.lyrics,
+            fontSize: LockCoverScreen.lyricsFontSize(in: size),
+            onSeek: { service.send(.seek($0)) }
+        )
+        .frame(width: frame.width, height: frame.height)
+        .position(x: frame.midX, y: frame.midY)
+        .onAppear { model.lyricsFrame = frame }
+        .onChange(of: frame) { _, frame in model.lyricsFrame = frame }
+        .onDisappear { model.lyricsFrame = nil }
+        .transition(.lyricsReveal)
     }
 
     /// The still wallpaper's twin around the card, feathered out so its edge
@@ -558,7 +663,8 @@ private struct LockOverlayView: View {
                 onArtworkTap: { service.toggleMotionArtwork() },
                 wavesLive: model.isShown,
                 // Dark type over a light artwork; white over everything else.
-                inkDarkness: artworkIsWallpaper && wallpaper.cardIsOnLight ? 1 : 0
+                inkDarkness: artworkIsWallpaper && wallpaper.cardIsOnLight ? 1 : 0,
+                lyrics: .init(isOn: lyrics.isEnabled) { lyrics.toggle() }
             ) { service.send($0) }
             .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { frame in
                 model.cardFrame = frame
@@ -590,3 +696,9 @@ private final class ClickThroughHostingView<Content: View>: NSHostingView<Conten
     override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
     override var needsPanelToBecomeKey: Bool { false }
 }
+
+#if DEBUG
+private extension Double {
+    var nonZero: Double? { self == 0 ? nil : self }
+}
+#endif
