@@ -22,9 +22,9 @@
 import AppKit
 import SwiftUI
 
-/// The gradient's window: the cover's colours across the screen, and the
+/// The gradient's window: the cover's colours across the screen. The
 /// shadows of the cover and the sticky player (each is in its own window,
-/// above the icons).
+/// above the icons) are layers over it, see `HomeShadowView`.
 struct HomeOverlayView: View {
     let service: NowPlayingService
     let wallpaper: WallpaperController
@@ -40,44 +40,14 @@ struct HomeOverlayView: View {
 
     var body: some View {
         GeometryReader { geo in
-            let w = geo.size.width, h = geo.size.height
-            ZStack {
-                CoverGradient(backdrop: wallpaper.backdrop)
-                    .frame(width: w, height: h)
-
-                shadow(for: .cover, center: model.coverCenter, screen: geo.size, shown: model.isShown)
-                // Floating over the windows, the player's window casts its
-                // own shadow instead.
-                shadow(for: .player, center: model.playerCenter, screen: geo.size,
-                       shown: model.isShown && model.showsPlayer && !model.playerFloats)
-            }
-            .frame(width: w, height: h)
+            CoverGradient(backdrop: wallpaper.backdrop)
+                .frame(width: geo.size.width, height: geo.size.height)
         }
         .opacity(model.isShown ? 1 : 0)
         .blur(radius: model.isShown ? 0 : 18)
         .animation(Self.showAnimation(model.isShown), value: model.isShown)
-        .animation(Self.showAnimation(model.showsPlayer), value: model.showsPlayer)
         .ignoresSafeArea()
         .allowsHitTesting(false)
-    }
-
-    /// A widget's shadow, cast from a plate just inside it so none of the
-    /// plate shows at its rounded corners. Here, not in the widget's window,
-    /// so that window is exactly the widget and never takes a click meant
-    /// for the desktop around it.
-    private func shadow(for widget: HomeWidget, center: CGPoint?, screen: CGSize, shown: Bool) -> some View {
-        let home = widget.centeredRect(on: screen)
-        // Wherever it has been dragged to.
-        let c = center ?? CGPoint(x: home.midX, y: home.midY)
-        let rect = CGRect(x: c.x - home.width / 2, y: c.y - home.height / 2, width: home.width, height: home.height)
-        let isPlayer = widget == .player
-        return RoundedRectangle(cornerRadius: widget.cornerRadius(for: rect.size), style: .continuous)
-            .fill(.black)
-            .frame(width: rect.width - 4, height: rect.height - 4)
-            .shadow(color: .black.opacity(isPlayer ? 0.36 : 0.3), radius: isPlayer ? 36 : 30, y: isPlayer ? 18 : 14)
-            .position(x: rect.midX, y: rect.midY)
-            .scaleEffect(shown ? 1 : 0.96, anchor: UnitPoint(x: rect.midX / max(screen.width, 1), y: rect.midY / max(screen.height, 1)))
-            .opacity(shown ? 1 : 0)
     }
 }
 
@@ -182,6 +152,10 @@ struct HomeCoverTile: View {
     /// seen since artwork mode came up, so the title is owed).
     @State private var coveredSince: Date = .distantPast
 
+    @AppStorage(SettingsKey.cleanTitles) private var cleanTitles = false
+    @AppStorage(SettingsKey.desktopAlwaysShowsTitle) private var alwaysShowsTitle = false
+    @AppStorage(SettingsKey.desktopWidgetGlass) private var showsGlass = true
+
     private enum Timing {
         /// After the song changes: the cover's dissolve gets a head start.
         static let titleDelay: Duration = .milliseconds(350)
@@ -209,10 +183,13 @@ struct HomeCoverTile: View {
         static let dim: Double = 0.16
     }
 
-    static func radius(for side: CGFloat) -> CGFloat { (side * 0.075).rounded() }
+    /// Canapé's corners: about a ninth of the side.
+    static func radius(for side: CGFloat) -> CGFloat { (side * 0.11).rounded() }
     private var radius: CGFloat { Self.radius(for: side) }
     private var inset: CGFloat { (side * 0.06).rounded() }
-    private var titleIsUp: Bool { showsTitle || isHovered }
+    private var titleIsUp: Bool { showsTitle || isHovered || alwaysShowsTitle }
+    /// Dark ink over a light cover, as on the lock screen (`DesktopTone`).
+    private var titleInk: Double { DesktopTone.coverTitleIsLight(wallpaper.backdrop) ? 1 : 0 }
 
     var body: some View {
         ZStack(alignment: .bottomLeading) {
@@ -235,16 +212,30 @@ struct HomeCoverTile: View {
                 .opacity(isHovered ? Controls.dim : 0)
                 .allowsHitTesting(false)
 
-            // Darkens the bottom of the cover just enough to read white type.
-            LinearGradient(
-                stops: [
-                    .init(color: .clear, location: 0.42),
-                    .init(color: .black.opacity(0.22), location: 0.7),
-                    .init(color: .black.opacity(0.5), location: 1),
-                ],
-                startPoint: .top,
-                endPoint: .bottom
-            )
+            // Darkens the bottom of the cover just enough to read white type;
+            // under dark ink (a light cover) it lightens it instead.
+            ZStack {
+                LinearGradient(
+                    stops: [
+                        .init(color: .clear, location: 0.42),
+                        .init(color: .black.opacity(0.22), location: 0.7),
+                        .init(color: .black.opacity(0.5), location: 1),
+                    ],
+                    startPoint: .top,
+                    endPoint: .bottom
+                )
+                .opacity(1 - titleInk)
+                LinearGradient(
+                    stops: [
+                        .init(color: .clear, location: 0.42),
+                        .init(color: .white.opacity(0.25), location: 0.7),
+                        .init(color: .white.opacity(0.55), location: 1),
+                    ],
+                    startPoint: .top,
+                    endPoint: .bottom
+                )
+                .opacity(titleInk)
+            }
             .opacity(titleIsUp ? 1 : 0)
             .allowsHitTesting(false)
 
@@ -254,7 +245,9 @@ struct HomeCoverTile: View {
         }
         .frame(width: side, height: side)
         .clipShape(RoundedRectangle(cornerRadius: radius, style: .continuous))
+        .overlay { if showsGlass { HomeWidgetRim(cornerRadius: radius, lit: isHovered ? 1 : 0) } }
         .animation(Timing.titleSwap, value: service.track?.id)
+        .animation(InkModifier.animation, value: titleInk)
         .animation(isHovered ? Timing.hoverIn : Timing.hoverOut, value: isHovered)
         .onAppear { if isLive { flashTitle() } }
         .onChange(of: service.track?.id) { _, _ in
@@ -295,17 +288,9 @@ struct HomeCoverTile: View {
             let small = (side * Controls.small).rounded()
             let large = (side * Controls.large).rounded()
             HStack(spacing: side * Controls.pitch - (small + large) / 2) {
-                Group {
-                    if let isFavorite = track.isFavorite {
-                        FavoriteButton(isOn: isFavorite, size: side * 0.085, diameter: small, glass: .regular) {
-                            service.send(.toggleFavorite)
-                        }
-                    } else {
-                        // Spotify can't like tracks over AppleScript; shuffle instead.
-                        ToggleControlButton(symbol: "shuffle", isOn: track.shuffle, size: side * 0.075, diameter: small, glass: .regular) {
-                            service.send(.toggleShuffle)
-                        }
-                    }
+                // Apple Music's favourite, or Spotify's Liked Songs (`SpotifyLibrary`).
+                FavoriteButton(isOn: track.isFavorite ?? false, size: side * 0.085, diameter: small, glass: .regular) {
+                    service.send(.toggleFavorite)
                 }
                 PlayPauseButton(isPlaying: track.isPlaying, size: side * 0.1, diameter: large, glass: .regular) {
                     service.send(.playPause)
@@ -349,7 +334,8 @@ struct HomeCoverTile: View {
                     }
             }
             .frame(width: width, alignment: .leading)
-            .shadow(color: .black.opacity(0.25), radius: 6, y: 1)
+            // Its shadow fades out as the ink darkens.
+            .modifier(InkModifier(darkness: titleInk, shadowOpacity: 0.25, shadowRadius: 6, shadowY: 1))
             .padding(.leading, inset)
             .padding(.bottom, inset * 0.85)
             .allowsHitTesting(false)
@@ -367,7 +353,7 @@ struct HomeCoverTile: View {
 
     private func titleLines(_ track: NowPlaying) -> some View {
         VStack(alignment: .leading, spacing: side * 0.008) {
-            Text(track.title)
+            Text(track.displayTitle(clean: cleanTitles))
                 .font(.system(size: side * 0.064, weight: .semibold))
                 .foregroundStyle(.white)
             Text(track.artist)
