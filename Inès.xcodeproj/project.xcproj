@@ -11,9 +11,9 @@
     ],
   },
   "files": [
-    { "kind": "folder", "path": "Inès", "target-membership": [ "Inès" ] },
-    { "kind": "folder", "path": "InèsTests", "target-membership": [ "InèsTests" ] },
-    { "kind": "folder", "path": "InèsUITests", "target-membership": [ "InèsUITests" ] },
+    { "kind": "folder", "path": "Sources/Inès", "target-membership": [ "Inès" ] },
+    { "kind": "folder", "path": "Tests/InèsTests", "target-membership": [ "InèsTests" ] },
+    { "kind": "folder", "path": "Tests/InèsUITests", "target-membership": [ "InèsUITests" ] },
     {
       "kind": "group",
       "name": "Products",
