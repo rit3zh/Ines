@@ -14,13 +14,15 @@ import SwiftUI
 final class SettingsWindowController: NSObject, NSWindowDelegate, NSToolbarDelegate {
     private let service: NowPlayingService
     private let lyrics: LyricsController
+    private let discord: DiscordController
     private var statusItem: NSStatusItem?
     private var window: NSWindow?
     private let model = SettingsModel()
 
-    init(service: NowPlayingService, lyrics: LyricsController) {
+    init(service: NowPlayingService, lyrics: LyricsController, discord: DiscordController) {
         self.service = service
         self.lyrics = lyrics
+        self.discord = discord
     }
 
     func start() {
@@ -95,7 +97,7 @@ final class SettingsWindowController: NSObject, NSWindowDelegate, NSToolbarDeleg
         sidebarItem.maximumThickness = SettingsLayout.sidebarWidth
         split.addSplitViewItem(sidebarItem)
 
-        let detail = NSHostingController(rootView: SettingsDetail(service: service, lyrics: lyrics, model: model))
+        let detail = NSHostingController(rootView: SettingsDetail(service: service, lyrics: lyrics, discord: discord, model: model))
         detail.sizingOptions = []
         split.addSplitViewItem(NSSplitViewItem(viewController: detail))
 
