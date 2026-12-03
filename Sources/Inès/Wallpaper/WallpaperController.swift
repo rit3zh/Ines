@@ -54,11 +54,27 @@ final class WallpaperController {
     private(set) var video: URL? {
         didSet { if video != oldValue { videoDidChange() } }
     }
+    /// The sticky player's own animated cover: Apple's tall (3:4) cut, on its
+    /// own decoder (`playerDecoder`). nil: the player shows `video`.
+    private(set) var playerVideo: URL?
+    /// The tall cut's still (its preview frame), while the video loads.
+    private(set) var playerStill: NSImage?
     private(set) var isLocked = false
     private(set) var isAsleep = false
     /// Some of the desktop's copy of the artwork is on screen (not covered
     /// by windows; see `HomeScreenController`).
     var homeIsVisible = false
+
+    /// The lyrics are up on the lock screen (see `LyricsController`): the
+    /// main display shows the cover screen, its cover moved aside for them,
+    /// instead of the video.
+    private(set) var showsLyrics = false
+    /// The lyrics have gone and the video is coming back: the cover screen
+    /// stays up beneath it until it covers the screen again, so the two
+    /// never fade at once (see `coverAppearsUnderVideo`).
+    private(set) var holdsCoverUnderVideo = false
+    /// The main display's cover screen is up for the lyrics.
+    var lyricsNeedCoverScreen: Bool { showsLyrics || holdsCoverUnderVideo }
 
     /// The artwork behind the clock is light: it's drawn in dark ink.
     private(set) var clockIsOnLight = false
@@ -76,6 +92,11 @@ final class WallpaperController {
     @ObservationIgnored let service: NowPlayingService
     /// The one decoder the lock overlay draws (see `WallpaperPlayer`).
     @ObservationIgnored let player = WallpaperPlayer()
+    /// Decodes `playerVideo`, for the sticky player alone.
+    @ObservationIgnored let playerDecoder = WallpaperPlayer()
+    /// The album whose tall cut is up (or on its way).
+    @ObservationIgnored private var playerAlbum: String?
+    @ObservationIgnored private var playerTask: Task<Void, Never>?
     /// Downloaded animated covers by album, so turning artwork mode on for an
     /// album seen before plays it straight away. Persisted across launches.
     @ObservationIgnored private var knownVideos: [String: String] =
@@ -145,10 +166,13 @@ final class WallpaperController {
 
     // MARK: - Playback
 
-    /// Plays while the music does and someone can see it: the lock overlay,
+    /// Plays while the music does and someone can see it: the lock overlay
+    /// (unless the lyrics have it hidden, with no other display showing it),
     /// or the desktop.
     private func updatePlayback() {
-        player.isPlaying = isPlaying && (isLocked || homeIsVisible) && isActive && video != nil
+        let lockShowsVideo = isLocked && !(showsLyrics && NSScreen.screens.count <= 1)
+        player.isPlaying = isPlaying && (lockShowsVideo || homeIsVisible) && isActive && video != nil
+        playerDecoder.isPlaying = isPlaying && homeIsVisible && isActive && playerVideo != nil
     }
 
     private func trackPlayback() {
@@ -158,6 +182,8 @@ final class WallpaperController {
             _ = homeIsVisible
             _ = isActive
             _ = video
+            _ = playerVideo
+            _ = showsLyrics
         } onChange: {
             Task { @MainActor in
                 self.trackPlayback()
@@ -213,6 +239,12 @@ final class WallpaperController {
             updateCoverScreen(still: cover, shows: known == nil)
             video = known
             isActive = true
+            if playerAlbum != album {
+                // The last album's tall cut goes; this one's if it's on disk.
+                playerAlbum = nil
+                playerTask?.cancel()
+                setPlayerArt(video: knownVideo(for: Self.tallKey(album)), still: nil)
+            }
         }
 
         // The new album is still being looked up: keep what's up until
@@ -220,6 +252,7 @@ final class WallpaperController {
         guard let key = service.albumVisualsKey, key == album else { return }
 
         let visuals = service.albumVisuals
+        preparePlayerArt(album: album, tall: visuals?.playerVideo)
         if let motion = visuals?.wallpaperVideo {
             let applyKey = "\(key)|motion"
             guard applyKey != appliedKey else { return }
@@ -264,9 +297,9 @@ final class WallpaperController {
         // that (Apple tops out around 2048 px).
         async let downloaded = Self.download(motion, minWidth: Self.screenPixelWidth)
 
-        // The sharp cover for the cover screen meanwhile (not needed if the
-        // video is already up).
-        if video == nil, let url = artwork?.url(width: Self.coverPixelWidth),
+        // The sharp cover for the cover screen meanwhile, and for beside the
+        // lyrics (where the video gives way to it).
+        if let url = artwork?.url(width: Self.coverPixelWidth),
            let image = try? await Self.downloadImage(url) {
             guard !Task.isCancelled, appliedKey == key else { return }
             updateCoverScreen(still: image, shows: showsCover)
@@ -277,6 +310,41 @@ final class WallpaperController {
         guard video != self.video else { return }
         player.load(video)
         self.video = video
+    }
+
+    // MARK: - The sticky player's tall cut
+
+    private static func tallKey(_ album: String) -> String { "\(album)|tall" }
+
+    /// The card is at most ~400pt wide: about 800 px on Retina.
+    private static let playerPixelWidth = 800
+
+    private func preparePlayerArt(album: String, tall: AlbumVisuals.Video?) {
+        guard playerAlbum != album else { return }
+        playerAlbum = album
+        playerTask?.cancel()
+        guard let tall else {
+            setPlayerArt(video: nil, still: nil)
+            return
+        }
+        playerTask = Task {
+            async let downloaded = Self.download(tall, minWidth: Self.playerPixelWidth)
+            if playerVideo == nil, let url = tall.preview?.url(width: Self.playerPixelWidth),
+               let image = try? await Self.downloadImage(url) {
+                guard !Task.isCancelled, playerAlbum == album else { return }
+                setPlayerArt(video: nil, still: image)
+            }
+            guard let video = await downloaded, !Task.isCancelled, playerAlbum == album else { return }
+            rememberVideo(video, for: Self.tallKey(album))
+            setPlayerArt(video: video, still: playerStill)
+        }
+    }
+
+    private func setPlayerArt(video: URL?, still: NSImage?) {
+        // Loaded before it's published, as the main video is.
+        playerDecoder.load(video)
+        if playerStill !== still { playerStill = still }
+        if playerVideo != video { playerVideo = video }
     }
 
     private func prepareStill(_ key: String, artwork: AlbumVisuals.Artwork) async {
@@ -308,8 +376,8 @@ final class WallpaperController {
     /// whether anyone can see it happen (see `coverChangeAnimates`,
     /// `coverAppearsUnderVideo`). Called before `video` changes.
     private func updateCoverScreen(still image: NSImage?, shows: Bool) {
-        let wasVisible = isActive && showsCover
-        let videoCovers = isActive && video != nil && !showsCover
+        let wasVisible = isActive && (showsCover || lyricsNeedCoverScreen)
+        let videoCovers = isActive && video != nil && !wasVisible
         coverChangeAnimates = wasVisible
         coverAppearsUnderVideo = videoCovers && shows
         if let image { setStill(image) }
@@ -327,9 +395,29 @@ final class WallpaperController {
     /// The video now covers the whole screen (see `ArtworkCanvas`): the
     /// cover screen beneath it can go.
     func videoDidCoverScreen() {
+        holdsCoverUnderVideo = false
         guard video != nil, showsCover else { return }
         coverAppearsUnderVideo = false
         showsCover = false
+    }
+
+    // MARK: - Lyrics
+
+    /// The lyrics coming up or going (`LyricsController.onShowingChange`),
+    /// in the same turn, so the cover screen is in place in the same frame.
+    func setShowsLyrics(_ on: Bool) {
+        guard on != showsLyrics else { return }
+        let videoCovers = isActive && video != nil && !showsCover
+        if on {
+            // Put up at once, fully formed, beneath the video, which then
+            // blurs away off it.
+            if videoCovers, !holdsCoverUnderVideo { coverAppearsUnderVideo = true }
+            holdsCoverUnderVideo = false
+        } else if videoCovers {
+            holdsCoverUnderVideo = true
+        }
+        showsLyrics = on
+        updateTone()
     }
 
     // MARK: - Known videos
@@ -383,7 +471,8 @@ final class WallpaperController {
     /// What's behind the type: the video once it has a measured frame,
     /// otherwise the cover screen (which is up while the video loads).
     private func updateTone() {
-        guard let luma = videoLuma ?? stillLuma else { return }
+        // Beside the lyrics, it's the cover screen behind the type.
+        guard let luma = (showsLyrics ? nil : videoLuma) ?? stillLuma else { return }
         for region in ToneRegion.allCases {
             guard let value = luma[region] else { continue }
             latches[region, default: ToneLatch()].update(value)
@@ -443,6 +532,7 @@ final class WallpaperController {
         guard isActive || still != nil || video != nil else { return }
         // Going away is always a visible fade.
         coverAppearsUnderVideo = false
+        holdsCoverUnderVideo = false
         isActive = false
         scheduleClear()
     }
@@ -459,6 +549,9 @@ final class WallpaperController {
             video = nil
             showsCover = false
             player.load(nil)
+            playerAlbum = nil
+            playerTask?.cancel()
+            setPlayerArt(video: nil, still: nil)
         }
     }
 
