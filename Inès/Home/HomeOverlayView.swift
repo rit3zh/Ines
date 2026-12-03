@@ -257,7 +257,16 @@ struct HomeCoverTile: View {
         .animation(Timing.titleSwap, value: service.track?.id)
         .animation(isHovered ? Timing.hoverIn : Timing.hoverOut, value: isHovered)
         .onAppear { if isLive { flashTitle() } }
-        .onChange(of: service.track?.id) { _, _ in flashTitle() }
+        .onChange(of: service.track?.id) { _, _ in
+            // Skipping from the hover controls: the title is up already and
+            // leaves with them, not a few seconds later on its own.
+            if isHovered { hideTitle() } else { flashTitle() }
+        }
+        .onChange(of: isHovered) { _, hovered in
+            // The pointer takes over the title: any flash still running is
+            // dropped, so when it leaves the title goes with the controls.
+            if hovered { titleTask?.cancel(); titleTask = nil; showsTitle = false }
+        }
         .onChange(of: isLive) { _, live in
             if live {
                 flashTitle()
@@ -317,40 +326,55 @@ struct HomeCoverTile: View {
         // Like the controls, always there and faded in and out; only a new
         // song swaps it for another (with the same blur).
         if let track = service.track {
-            VStack(alignment: .leading, spacing: side * 0.008) {
-                Text(track.title)
-                    .font(.system(size: side * 0.064, weight: .semibold))
-                    .foregroundStyle(.white)
-                Text(track.artist)
-                    .font(.system(size: side * 0.05, weight: .medium))
-                    .foregroundStyle(.white.opacity(0.72))
+            // The same inset on both sides: the type never runs to the edge.
+            let width = max(side - inset * 2, 1)
+            ViewThatFits(in: .horizontal) {
+                titleLines(track)
+                // Too long: it runs on and fades out before the right inset
+                // instead of ending in an ellipsis.
+                titleLines(track)
+                    .fixedSize()
+                    .frame(width: width, alignment: .leading)
+                    .clipped()
+                    .mask {
+                        LinearGradient(
+                            stops: [
+                                .init(color: .black, location: 0),
+                                .init(color: .black, location: max(0, 1 - 28 / width)),
+                                .init(color: .clear, location: 1),
+                            ],
+                            startPoint: .leading,
+                            endPoint: .trailing
+                        )
+                    }
             }
-            .lineLimit(1)
-            // Long titles run on and fade out at the cover's edge instead of
-            // ending in an ellipsis.
-            .fixedSize()
-            .frame(width: side - inset, alignment: .leading)
-            .clipped()
-            .mask {
-                LinearGradient(
-                    stops: [
-                        .init(color: .black, location: 0),
-                        .init(color: .black, location: 1 - 24 / max(side - inset, 1)),
-                        .init(color: .clear, location: 1),
-                    ],
-                    startPoint: .leading,
-                    endPoint: .trailing
-                )
-            }
+            .frame(width: width, alignment: .leading)
             .shadow(color: .black.opacity(0.25), radius: 6, y: 1)
             .padding(.leading, inset)
             .padding(.bottom, inset * 0.85)
             .allowsHitTesting(false)
             .modifier(HomeTitleModifier(active: !titleIsUp))
             .id(track.id)
-            .transition(.homeTitle)
+            // One title at a time: the old one blurs away quickly, then the
+            // new one comes in, so the two never smear over each other.
+            .transition(.asymmetric(
+                insertion: .homeTitle.animation(Timing.titleSwap.delay(0.18)),
+                removal: .homeTitle.animation(.easeIn(duration: 0.22))
+            ))
             .zIndex(2)
         }
+    }
+
+    private func titleLines(_ track: NowPlaying) -> some View {
+        VStack(alignment: .leading, spacing: side * 0.008) {
+            Text(track.title)
+                .font(.system(size: side * 0.064, weight: .semibold))
+                .foregroundStyle(.white)
+            Text(track.artist)
+                .font(.system(size: side * 0.05, weight: .medium))
+                .foregroundStyle(.white.opacity(0.72))
+        }
+        .lineLimit(1)
     }
 
     /// Brings the title up for a few seconds (or keeps it up a few more).
