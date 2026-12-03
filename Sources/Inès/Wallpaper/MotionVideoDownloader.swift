@@ -21,10 +21,11 @@ nonisolated enum MotionVideoDownloader {
     }
 
     /// A local MP4 of the rendition `AppleMusicCatalog.variant` picks for
-    /// `minWidth`, reusing an earlier download of the same rendition.
-    static func download(master: URL, minWidth: Int) async throws -> URL {
+    /// `minWidth`, reusing an earlier download of the same rendition. Kept in
+    /// `folder` of the caches, which holds the most recent few.
+    static func download(master: URL, minWidth: Int, folder: String = "MotionWallpapers") async throws -> URL {
         let variant = await AppleMusicCatalog.variant(of: master, minWidth: minWidth)
-        let directory = try cacheDirectory()
+        let directory = try cacheDirectory(folder)
         let file = directory.appending(path: "\(stableName(for: variant.absoluteString)).mp4")
 
         let fileManager = FileManager.default
@@ -132,11 +133,11 @@ nonisolated enum MotionVideoDownloader {
     /// Most recent videos kept on disk (a few tens of MB each).
     private static let keepCount = 12
 
-    private static func cacheDirectory() throws -> URL {
+    static func cacheDirectory(_ folder: String) throws -> URL {
         let base = try FileManager.default.url(for: .cachesDirectory, in: .userDomainMask, appropriateFor: nil, create: true)
         let directory = base
             .appending(path: Bundle.main.bundleIdentifier ?? "Ines")
-            .appending(path: "MotionWallpapers")
+            .appending(path: folder)
         try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
         return directory
     }
