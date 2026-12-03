@@ -46,6 +46,10 @@ nonisolated struct AlbumVisuals: Equatable, Sendable {
     var coverVideo: Video?
     /// Best fit for a landscape screen: wide, then square, then tall.
     var wallpaperVideo: Video?
+    /// The tall (3:4) cut, for the desktop's sticky player, as Canapé's
+    /// player shows it. Only the tall one: without it the player keeps the
+    /// cover's.
+    var playerVideo: Video? = nil
 }
 
 nonisolated enum AppleMusicCatalog {
@@ -84,7 +88,8 @@ nonisolated enum AppleMusicCatalog {
         return AlbumVisuals(
             artwork: artwork(from: attributes.artwork),
             coverVideo: pick(squareKeys + tallKeys),
-            wallpaperVideo: pick(wideKeys + squareKeys + tallKeys)
+            wallpaperVideo: pick(wideKeys + squareKeys + tallKeys),
+            playerVideo: pick(tallKeys)
         )
     }
 
