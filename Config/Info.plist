@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+	<key>LSUIElement</key>
+	<true/>
+	<key>NSAudioCaptureUsageDescription</key>
+	<string>Inès listens to what's playing so the level bars on your card move with the music. Nothing is recorded or saved.</string>
+	<key>NSAppleEventsUsageDescription</key>
+	<string>Inès reads what's playing in Spotify and Apple Music so it can show it on your lock screen.</string>
+</dict>
+</plist>
