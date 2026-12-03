@@ -7,6 +7,7 @@
 //    the next one slides over, the last one shrinks out — each a beat apart.
 //  • Play/pause: magic replace, layer by layer.
 //  • Repeat/shuffle: the symbol draws off and back on, layer by layer.
+//  • Heart / lyrics: the filled symbol grows out of the outline's middle.
 //
 
 import SwiftUI
@@ -168,8 +169,10 @@ struct ToggleControlButton: View {
     }
 }
 
-// MARK: - Favourite
+// MARK: - Favourite / lyrics
 
+/// The heart: liking fills it from its middle with a soft spring and a ring
+/// of light; unliking lets the fill shrink away.
 struct FavoriteButton: View {
     let isOn: Bool
     var size: CGFloat
@@ -177,16 +180,122 @@ struct FavoriteButton: View {
     var glass: GlassBubble? = nil
     let action: () -> Void
 
+    @State private var taps = 0
+    @State private var bursts = 0
+
     var body: some View {
-        Button(action: action) {
-            Image(systemName: isOn ? "heart.fill" : "heart")
-                .font(.system(size: size, weight: .semibold))
-                .contentTransition(.symbolEffect(.replace.byLayer.downUp))
-                .symbolEffect(.bounce.up, options: .speed(1.4), value: isOn)
-                .foregroundStyle(.white.opacity(isOn ? 1 : 0.84))
-                .animation(.smooth(duration: 0.3), value: isOn)
+        Button {
+            taps += 1
+            // The ring only for a like, and only from a click (not a song
+            // that happens to be liked already).
+            if !isOn { bursts += 1 }
+            action()
+        } label: {
+            FillToggleGlyph(outline: "heart", fill: "heart.fill", isOn: isOn, size: size, taps: taps)
+                .background { LikeBurst(diameter: size * 1.9, trigger: bursts) }
         }
         .buttonStyle(PressableStyle(diameter: diameter, glass: glass))
+    }
+}
+
+/// The lock screen's lyrics toggle, with the heart's fill, and the toggles'
+/// "on" dot beneath.
+struct LyricsButton: View {
+    let isOn: Bool
+    var size: CGFloat
+    var diameter: CGFloat
+    let action: () -> Void
+
+    @State private var taps = 0
+
+    var body: some View {
+        Button {
+            taps += 1
+            action()
+        } label: {
+            FillToggleGlyph(outline: "quote.bubble", fill: "quote.bubble.fill", isOn: isOn, size: size, taps: taps)
+                .overlay(alignment: .bottom) {
+                    Circle()
+                        .frame(width: 3.5, height: 3.5)
+                        .offset(y: 8)
+                        .scaleEffect(isOn ? 1 : 0.2)
+                        .opacity(isOn ? 1 : 0)
+                        .animation(.smooth(duration: 0.3), value: isOn)
+                }
+        }
+        .buttonStyle(PressableStyle(diameter: diameter))
+    }
+}
+
+/// An outline symbol whose filled twin grows out of its middle as it turns
+/// on (a soft spring, from a blur) and shrinks back into it as it turns off.
+/// The outline never moves, so the glyph never jumps; a click adds a gentle
+/// pop to the whole. All white, so the lock screen's ink (`InkModifier`)
+/// still darkens it.
+private struct FillToggleGlyph: View {
+    let outline: String
+    let fill: String
+    let isOn: Bool
+    let size: CGFloat
+    /// Bumped on each click: the pop.
+    let taps: Int
+
+    var body: some View {
+        ZStack {
+            Image(systemName: outline)
+                .font(.system(size: size, weight: .semibold))
+                .opacity(0.86)
+            Image(systemName: fill)
+                .font(.system(size: size, weight: .semibold))
+                .scaleEffect(isOn ? 1 : 0.35)
+                .opacity(isOn ? 1 : 0)
+                .blur(radius: isOn ? 0 : size * 0.12)
+        }
+        .animation(
+            isOn ? .spring(response: 0.42, dampingFraction: 0.66) : .smooth(duration: 0.26),
+            value: isOn
+        )
+        .keyframeAnimator(initialValue: 1.0, trigger: taps) { content, scale in
+            content.scaleEffect(scale)
+        } keyframes: { _ in
+            KeyframeTrack {
+                CubicKeyframe(1.16, duration: 0.12)
+                SpringKeyframe(1, duration: 0.5, spring: .smooth(duration: 0.5, extraBounce: 0.15))
+            }
+        }
+    }
+}
+
+/// A thin ring of light that swells out from the heart and fades.
+private struct LikeBurst: View {
+    let diameter: CGFloat
+    let trigger: Int
+
+    private struct Frame {
+        var scale = 0.5
+        var opacity = 0.0
+    }
+
+    var body: some View {
+        Circle()
+            .stroke(.white, lineWidth: 1.5)
+            .frame(width: diameter, height: diameter)
+            .keyframeAnimator(initialValue: Frame(), trigger: trigger) { content, frame in
+                content
+                    .scaleEffect(frame.scale)
+                    .opacity(frame.opacity)
+            } keyframes: { _ in
+                KeyframeTrack(\.scale) {
+                    LinearKeyframe(0.5, duration: 0.06)
+                    CubicKeyframe(1.15, duration: 0.5)
+                }
+                KeyframeTrack(\.opacity) {
+                    LinearKeyframe(0, duration: 0.06)
+                    CubicKeyframe(0.55, duration: 0.1)
+                    CubicKeyframe(0, duration: 0.4)
+                }
+            }
+            .allowsHitTesting(false)
     }
 }
 
