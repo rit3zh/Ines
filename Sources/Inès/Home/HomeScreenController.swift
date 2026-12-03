@@ -61,6 +61,12 @@ final class HomeScreenController {
             model.playerMover = playerMover
         }
 
+        /// Where the widgets' shadows go, over the gradient.
+        func attach(shadow: HomeShadowView) {
+            coverMover.shadow = shadow
+            playerMover.shadow = shadow
+        }
+
         /// The cover rests just above the desktop icons; the player too, or
         /// floats over the windows.
         func applyLevels() {
@@ -118,6 +124,8 @@ final class HomeScreenController {
     /// The menu's player switches, as the windows show them.
     private var showsPlayer = HomeWidget.showsPlayer
     private var playerFloats = HomeWidget.playerFloats
+    /// The cover's size from Settings, as the windows have it.
+    private var coverScale = HomeWidget.coverScale
 
     /// Just above the desktop icons (as Canapé's cover is), so the pointer
     /// reaches it; still below every app window.
@@ -162,6 +170,19 @@ final class HomeScreenController {
             MainActor.assumeIsolated { self?.update() }
         })
 
+        // Settings' "Reset positions".
+        observers.append(center.addObserver(
+            forName: .inesResetWidgetSpots, object: nil, queue: .main
+        ) { [weak self] _ in
+            MainActor.assumeIsolated {
+                guard let self else { return }
+                for surface in self.surfaces.values {
+                    surface.coverMover.returnHome()
+                    surface.playerMover.returnHome()
+                }
+            }
+        })
+
         trackWallpaper()
         update()
 
@@ -190,6 +211,7 @@ final class HomeScreenController {
 
     private func update() {
         updatePlayerSettings()
+        updateCoverScale()
         let up = isEnabled && wallpaper.showsArtwork
         guard up != isUp else { return }
         isUp = up
@@ -223,6 +245,15 @@ final class HomeScreenController {
             }
         }
         updateVisibility()
+    }
+
+    /// Settings' cover size: every display's cover window resizes in its spot.
+    private func updateCoverScale() {
+        let scale = HomeWidget.coverScale
+        guard scale != coverScale else { return }
+        coverScale = scale
+        for surface in surfaces.values { surface.model.coverScale = scale }
+        syncSurfaces()
     }
 
     private func show() {
@@ -307,13 +338,24 @@ final class HomeScreenController {
         let model = HomeOverlayModel()
         model.showsPlayer = showsPlayer
         model.playerFloats = playerFloats
+        model.coverScale = coverScale
 
         // Just above the system's wallpaper, below the desktop icons.
         let panel = Self.makePanel(frame: frame, level: Int(CGWindowLevelForKey(.desktopWindow)) + 1)
         panel.ignoresMouseEvents = true
         let host = NSHostingView(rootView: HomeOverlayView(service: service, wallpaper: wallpaper, model: model))
         host.sizingOptions = []
-        panel.contentView = host
+        // The widgets' shadows, as layers over the gradient: they move every
+        // frame of a drag without re-rendering it (see `HomeShadowView`).
+        let shadow = HomeShadowView(model: model)
+        let content = NSView(frame: CGRect(origin: .zero, size: frame.size))
+        content.wantsLayer = true
+        for view in [host, shadow] as [NSView] {
+            view.frame = content.bounds
+            view.autoresizingMask = [.width, .height]
+            content.addSubview(view)
+        }
+        panel.contentView = content
 
         let coverPanel = Self.makeWidgetPanel(
             frame: HomeWidget.cover.centeredRect(on: frame.size),
@@ -331,6 +373,7 @@ final class HomeScreenController {
         }
 
         let surface = Surface(panel: panel, coverPanel: coverPanel, playerPanel: playerPanel, model: model)
+        surface.attach(shadow: shadow)
         surface.applyLevels()
         surface.place(on: screen)
         for window in [panel, playerPanel] {
@@ -418,9 +461,8 @@ final class HomeOverlayModel {
     var isOnScreen = false
     /// The pointer is over the cover.
     var isHovered = false
-    /// The cover's middle, in the display's top-left space (it can be
-    /// dragged about): where the gradient window draws its shadow.
-    var coverCenter: CGPoint?
+    /// The cover's size from Settings (`HomeWidget.coverScale`).
+    var coverScale: CGFloat = 1
 
     /// The sticky player is on the desktop.
     var showsPlayer = true
@@ -430,8 +472,6 @@ final class HomeOverlayModel {
     var playerOnScreen = false
     /// The pointer is over the player.
     var playerHovered = false
-    /// The player's middle, as `coverCenter`.
-    var playerCenter: CGPoint?
 
     @ObservationIgnored weak var mover: HomeCoverMover?
     @ObservationIgnored weak var playerMover: HomeCoverMover?
