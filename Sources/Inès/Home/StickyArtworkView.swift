@@ -41,6 +41,11 @@ struct StickyArtwork: NSViewRepresentable {
     }
 
     func updateNSView(_ view: StickyArtworkView, context: Context) {
+        if view.player !== player {
+            // Switching decoders (the tall cut's, or the cover's).
+            view.setVideo(nil)
+            view.player = player
+        }
         view.cornerRadius = cornerRadius
         view.setTint(tint)
         view.setLifted(isLifted)
@@ -142,22 +147,25 @@ final class StickyArtworkView: NSView, VideoFrameSurface {
         var mixAmount: Float
         var opacity: Float
         var lift: Float
-        var pad0: Float = 0, pad1: Float = 0, pad2: Float = 0, pad3: Float = 0
+        var coverHeightCurrent: Float
+        var coverHeightPrevious: Float
+        var pad2: Float = 0, pad3: Float = 0
         var tint: SIMD4<Float>
         var cropCurrent: SIMD4<Float>
         var cropPrevious: SIMD4<Float>
     }
 
-    /// The look, as fractions of the card's width (the cover's side).
+    /// The look, as fractions of the card's width (measured off Canapé's
+    /// player, where the foot is mostly the blurred art itself).
     private enum Look {
-        /// The blur starts a little above the cover's bottom edge…
-        static let blurFrom: Float = 0.7
+        /// The blur starts a little above a square cover's bottom edge…
+        static let blurFrom: Float = 0.8
         /// …and is full by the scrub bar.
-        static let blurTo: Float = 1.17
+        static let blurTo: Float = 1.15
         static let blurRadius: Float = 0.11
-        /// The floor colour rises from the cover's lower third to the foot.
-        static let tintFrom: Float = 0.78
-        static let tintAmount: Float = 0.62
+        /// A little of the floor colour rises under the song, for the type.
+        static let tintFrom: Float = 0.95
+        static let tintAmount: Float = 0.3
     }
 
     private enum Timing {
@@ -442,6 +450,8 @@ final class StickyArtworkView: NSView, VideoFrameSurface {
         let s = Float(scale)
         let width = Float(bounds.width) * s, height = Float(bounds.height) * s
         let side = width
+        let currentLaid = Self.laid(current)
+        let previousLaid = Self.laid(previous ?? current)
         return Uniforms(
             viewSize: SIMD2(width, height),
             coverSide: side,
@@ -454,24 +464,32 @@ final class StickyArtworkView: NSView, VideoFrameSurface {
             mixAmount: previous == nil ? 1 : crossfade.value(at: now),
             opacity: 1,
             lift: lift.value(at: now),
+            coverHeightCurrent: side * currentLaid.aspect,
+            coverHeightPrevious: side * previousLaid.aspect,
             tint: SIMD4(tint.r.value(at: now), tint.g.value(at: now), tint.b.value(at: now), 1),
-            cropCurrent: Self.squareCrop(current),
-            cropPrevious: Self.squareCrop(previous ?? current)
+            cropCurrent: currentLaid.crop,
+            cropPrevious: previousLaid.crop
         )
     }
 
-    /// The middle square of a texture, in uv: the cover filling the card's
-    /// square whatever shape the picture is.
-    private static func squareCrop(_ texture: MTLTexture) -> SIMD4<Float> {
+    /// The tallest a picture is laid across the card: Apple's tall cut.
+    private static let tallestAspect: Float = 4.0 / 3.0
+
+    /// How a texture is laid across the card's width from the top: its
+    /// height over width (square to 3:4), and the part of it shown, in uv.
+    /// Wide pictures lose their sides; taller than 3:4, top and bottom.
+    private static func laid(_ texture: MTLTexture) -> (aspect: Float, crop: SIMD4<Float>) {
         let w = Float(texture.width), h = Float(texture.height)
-        guard w > 0, h > 0 else { return SIMD4(0, 0, 1, 1) }
-        if w > h {
-            let size = h / w
-            return SIMD4((1 - size) / 2, 0, size, 1)
-        } else {
-            let size = w / h
-            return SIMD4(0, (1 - size) / 2, 1, size)
+        guard w > 0, h > 0 else { return (1, SIMD4(0, 0, 1, 1)) }
+        let aspect = h / w
+        if aspect < 1 {
+            return (1, SIMD4((1 - aspect) / 2, 0, aspect, 1))
         }
+        if aspect > tallestAspect {
+            let size = tallestAspect / aspect
+            return (tallestAspect, SIMD4(0, (1 - size) / 2, 1, size))
+        }
+        return (aspect, SIMD4(0, 0, 1, 1))
     }
 }
 
