@@ -19,6 +19,25 @@ enum SettingsKey {
     static let desktopPlayer = "desktopPlayer"
     /// The sticky player floats above app windows.
     static let desktopPlayerFloats = "desktopPlayerFloats"
+    /// Lyrics beside the cover on the lock screen (see `LyricsController`).
+    static let lockLyrics = "lockLyrics"
+    /// The now playing status item and its drop-down player (see `MenuBarController`).
+    static let menuBarPlayer = "menuBarPlayer"
+    /// The menu bar song shows the artist after the title (on unless switched off).
+    static let menuBarShowsArtist = "menuBarShowsArtist"
+    /// Titles drop "Remastered 2011", "Radio Edit" and the like (see `NowPlaying.displayTitle`).
+    static let cleanTitles = "cleanTitles"
+    /// The desktop cover's size, as a multiple of Canapé's (1 = a quarter of the screen tall).
+    static let desktopCoverScale = "desktopCoverScale"
+    /// The desktop cover keeps the song's title up instead of only after a song change.
+    static let desktopAlwaysShowsTitle = "desktopAlwaysShowsTitle"
+    /// The light along the desktop widgets' edges (`HomeWidgetRim`; on unless switched off).
+    static let desktopWidgetGlass = "desktopWidgetGlass"
+}
+
+extension Notification.Name {
+    /// Settings asked for the desktop cover and player to go back to their default spots.
+    static let inesResetWidgetSpots = Notification.Name("InesResetWidgetSpots")
 }
 
 enum CardStyle: String, CaseIterable, Identifiable {
