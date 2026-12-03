@@ -1,0 +1,51 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" role="img" aria-labelledby="title desc">
+  <title id="title">Inès app icon</title>
+  <desc id="desc">A monochrome sculptural iris mark inside a rounded black square.</desc>
+
+  <rect x="16" y="16" width="480" height="480" rx="132" fill="#111113"/>
+
+  <!-- Five curved blades form an iris-like bloom. -->
+  <g fill="#fff">
+    <path d="M256 249
+      C218 218 204 179 222 137
+      C232 113 246 92 256 92
+      C266 92 280 113 290 137
+      C308 179 294 218 256 249Z"/>
+    <path d="M256 249
+      C218 218 204 179 222 137
+      C232 113 246 92 256 92
+      C266 92 280 113 290 137
+      C308 179 294 218 256 249Z" transform="rotate(72 256 256)"/>
+    <path d="M256 249
+      C218 218 204 179 222 137
+      C232 113 246 92 256 92
+      C266 92 280 113 290 137
+      C308 179 294 218 256 249Z" transform="rotate(144 256 256)"/>
+    <path d="M256 249
+      C218 218 204 179 222 137
+      C232 113 246 92 256 92
+      C266 92 280 113 290 137
+      C308 179 294 218 256 249Z" transform="rotate(216 256 256)"/>
+    <path d="M256 249
+      C218 218 204 179 222 137
+      C232 113 246 92 256 92
+      C266 92 280 113 290 137
+      C308 179 294 218 256 249Z" transform="rotate(288 256 256)"/>
+  </g>
+
+  <!-- Dark grooves give each blade a folded, aperture-like surface. -->
+  <g fill="none" stroke="#111113" stroke-width="7" stroke-linecap="round">
+    <path d="M256 199 C261 177 263 154 257 132"/>
+    <path d="M256 199 C261 177 263 154 257 132" transform="rotate(72 256 256)"/>
+    <path d="M256 199 C261 177 263 154 257 132" transform="rotate(144 256 256)"/>
+    <path d="M256 199 C261 177 263 154 257 132" transform="rotate(216 256 256)"/>
+    <path d="M256 199 C261 177 263 154 257 132" transform="rotate(288 256 256)"/>
+  </g>
+
+  <!-- A small glint gives the iris a recognizable signature. -->
+  <path d="M350 112 C355 128 359 132 375 137 C359 142 355 146 350 162 C345 146 341 142 325 137 C341 132 345 128 350 112Z" fill="#fff"/>
+
+  <!-- Aperture creates a strong center and keeps the mark legible at small sizes. -->
+  <circle cx="256" cy="256" r="55" fill="#111113"/>
+  <circle cx="256" cy="256" r="22" fill="#fff"/>
+</svg>
