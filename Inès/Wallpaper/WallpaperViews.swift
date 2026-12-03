@@ -1,0 +1,263 @@
+//
+//  WallpaperViews.swift
+//  Inès
+//
+
+import LocalAuthentication
+import SwiftUI
+
+/// Artwork mode's lock screen wallpaper: the animated cover at full height
+/// with mirrored, blurred sides covering the whole screen (see
+/// `ArtworkCanvas`), or — while it loads, or for albums without one — the
+/// cover screen (`LockCoverScreen`), with a clock and the
+/// password prompt's label drawn in place of the system's own, which it
+/// covers.
+///
+/// It covers everything, the system's prompt included, so there's only ever
+/// one picture on screen, and the desktop picture is never touched. While the
+/// user is entering their password a small soft opening appears around the
+/// system's password field, so they can see what they type.
+///
+/// Lives in the lock overlay (a window in a SkyLight space above the lock
+/// screen), in the same window as the card, so the card's glass refracts these
+/// very pixels: the live video and every crossfade.
+struct LockArtworkLayer: View {
+    let controller: WallpaperController
+    /// The overlay is up; nothing animates while it isn't.
+    var isLive: Bool
+    /// The main display: the clock and the password prompt are drawn here.
+    var isPrimary = true
+    /// The user is entering their password: the system's prompt shows through.
+    var revealsSystemPrompt = false
+
+    private var isLiveLocked: Bool { isLive && controller.isLocked }
+
+    private var showsArtwork: Bool { controller.showsArtwork }
+
+    private var showsCoverScreen: Bool {
+        showsArtwork && controller.showsCover && controller.still != nil
+    }
+
+    var body: some View {
+        ZStack {
+            LockCoverScreen(
+                still: controller.still,
+                backdrop: controller.backdrop,
+                isPrimary: isPrimary,
+                isVisible: showsCoverScreen,
+                animatesChanges: controller.coverChangeAnimates,
+                appearsInstantly: controller.coverAppearsUnderVideo
+            )
+
+            // Its own reveal: a blur fade in (and out), over the cover screen.
+            ArtworkCanvas(
+                player: controller.player,
+                video: controller.video,
+                isLive: isLiveLocked,
+                isRevealed: showsArtwork,
+                onCoveredScreen: { [controller] in controller.videoDidCoverScreen() }
+            )
+
+            if isPrimary {
+                Group {
+                    LockClock(accent: controller.service.accent)
+                        // Dark over a light artwork (see `BackdropTone`).
+                        .modifier(InkModifier(
+                            darkness: controller.clockIsOnLight ? 1 : 0,
+                            shadowOpacity: 0.12, shadowRadius: 12, shadowY: 2
+                        ))
+                    LockPromptLabel()
+                        .modifier(InkModifier(
+                            darkness: controller.cardIsOnLight ? 1 : 0,
+                            shadowOpacity: 0.35, shadowRadius: 3, shadowY: 1
+                        ))
+                        .opacity(revealsSystemPrompt ? 0 : 1)
+                }
+                .animation(InkModifier.animation, value: controller.clockIsOnLight)
+                .animation(InkModifier.animation, value: controller.cardIsOnLight)
+                .opacity(showsArtwork ? 1 : 0)
+                // Once the cover is mostly up.
+                .animation(WallpaperController.fadeAnimation.delay(showsArtwork ? 0.35 : 0), value: showsArtwork)
+            }
+        }
+        .mask { LockPromptCutout(isOpen: isPrimary && revealsSystemPrompt) }
+        .animation(.easeInOut(duration: 0.3), value: revealsSystemPrompt)
+        .allowsHitTesting(false)
+    }
+}
+
+// MARK: - Cover screen
+
+/// While the animated cover loads, or for albums without one: the cover in
+/// the middle of the screen, between the clock and the card, over a soft
+/// gradient made from its own colours. Comes and goes with a blur fade; a
+/// new cover dissolves in over the last one.
+struct LockCoverScreen: View {
+    var still: NSImage?
+    var backdrop: NSImage?
+    /// The clock and the card are on this display: the cover sits between them.
+    var isPrimary: Bool
+    var isVisible: Bool
+    /// A new cover dissolves in over the last (see `DissolvingImage`: the
+    /// old one stays opaque underneath, so it never dips to black); false
+    /// swaps it in place while nobody can see.
+    var animatesChanges = true
+    /// Put up at once, beneath a video that's about to fade off it.
+    var appearsInstantly = false
+
+    private static let transition = Animation.easeInOut(duration: 0.6)
+
+    var body: some View {
+        GeometryReader { geo in
+            let w = geo.size.width, h = geo.size.height
+            // Between the clock (its digits end ≈25% down) and the compact
+            // card (its top ≈71% down).
+            let side = (h * (isPrimary ? 0.36 : 0.5)).rounded()
+            let centerY = h * (isPrimary ? 0.475 : 0.5)
+
+            ZStack {
+                CoverGradient(backdrop: backdrop, animatesChanges: animatesChanges)
+                    .frame(width: w, height: h)
+
+                cover(side: side)
+                    .position(x: w / 2, y: centerY)
+                    .scaleEffect(isVisible ? 1 : 0.97, anchor: UnitPoint(x: 0.5, y: centerY / max(h, 1)))
+            }
+            .frame(width: w, height: h)
+        }
+        .opacity(isVisible ? 1 : 0)
+        .blur(radius: isVisible ? 0 : 18)
+        .animation(isVisible && appearsInstantly ? nil : Self.transition, value: isVisible)
+        .allowsHitTesting(false)
+    }
+
+    private func cover(side: CGFloat) -> some View {
+        // A plain dissolve: often it's the same picture, sharper.
+        DissolvingImage(image: still, duration: 0.55, animated: animatesChanges) { still in
+            Image(nsImage: still)
+                .resizable()
+                .interpolation(.high)
+                .scaledToFill()
+                .frame(width: side, height: side)
+                .clipShape(RoundedRectangle(cornerRadius: side * 0.045, style: .continuous))
+        }
+        .frame(width: side, height: side)
+        // Flattened first: `.shadow` on the dissolve's stack would shadow
+        // each layer on its own, so mid-dissolve the shadow doubled up and
+        // snapped back once the old cover was let go.
+        .compositingGroup()
+        .shadow(color: .black.opacity(0.32), radius: 30, y: 14)
+    }
+}
+
+/// The cover's tiny backdrop (see `WallpaperController.backdrop`) blown up: a
+/// smooth gradient in the cover's colours, softened further and kept a touch
+/// dark so type over it stays readable. Behind the cover screen on the lock
+/// screen, and behind the desktop's cover (`HomeOverlayView`).
+struct CoverGradient: View {
+    var backdrop: NSImage?
+    /// A new backdrop dissolves in over the last; false swaps it in place.
+    var animatesChanges = true
+
+    var body: some View {
+        ZStack {
+            Color.black
+            DissolvingImage(image: backdrop, duration: 0.8, animated: animatesChanges) { backdrop in
+                Image(nsImage: backdrop)
+                    .resizable()
+                    .interpolation(.high)
+                    .scaledToFill()
+                    .saturation(1.15)
+                    .blur(radius: 60, opaque: true)
+            }
+            LinearGradient(
+                colors: [.black.opacity(0.12), .clear, .black.opacity(0.18)],
+                startPoint: .top,
+                endPoint: .bottom
+            )
+        }
+        .clipped()
+    }
+}
+
+// MARK: - Lock screen pieces
+
+/// Date and time, exactly where and as big as the lock screen's own clock, so
+/// the two crossfade in place (measured off the macOS lock screen: date
+/// centred 9.9% down, time 18% down, digits ~10% of the screen tall).
+struct LockClock: View {
+    var accent: Color
+
+    var body: some View {
+        GeometryReader { geo in
+            let w = geo.size.width
+            let h = geo.size.height
+            TimelineView(.everyMinute) { context in
+                ZStack {
+                    Text(context.date, format: .dateTime.weekday(.abbreviated).month(.abbreviated).day())
+                        .font(.system(size: h * 0.032, weight: .semibold, design: .rounded))
+                        .position(x: w / 2, y: h * 0.099)
+
+                    Text(context.date, format: .dateTime.hour(.defaultDigits(amPM: .omitted)).minute())
+                        .font(.system(size: h * 0.14, weight: .semibold, design: .rounded))
+                        .tracking(-h * 0.002)
+                        .contentTransition(.numericText(value: context.date.timeIntervalSinceReferenceDate))
+                        .position(x: w / 2, y: h * 0.18)
+                }
+                // The minute rolls over instead of snapping.
+                .animation(.snappy(duration: 0.45), value: context.date)
+                .foregroundStyle(
+                    LinearGradient(
+                        colors: [.white.opacity(0.92), accent.mix(with: .white, by: 0.7).opacity(0.88)],
+                        startPoint: .top,
+                        endPoint: .bottom
+                    )
+                )
+                // Its shadow is `InkModifier`'s, which fades with dark ink.
+            }
+        }
+        .lineLimit(1)
+        .allowsHitTesting(false)
+    }
+}
+
+/// "Touch ID or Enter Password", where and as the lock screen draws it (12pt
+/// semibold, centred 61pt above the bottom edge, measured off the reference),
+/// so it stays readable while the artwork covers the system's own.
+struct LockPromptLabel: View {
+    var body: some View {
+        // No Touch ID (or the lid is closed): the system only asks for the password.
+        let hasTouchID = LAContext().canEvaluatePolicy(.deviceOwnerAuthenticationWithBiometrics, error: nil)
+        return GeometryReader { geo in
+            Text(hasTouchID ? "Touch ID or Enter Password" : "Enter Password")
+                .font(.system(size: 12, weight: .semibold))
+                .foregroundStyle(.white.opacity(0.9))
+                .position(x: geo.size.width / 2, y: geo.size.height - 61)
+        }
+        .lineLimit(1)
+        .allowsHitTesting(false)
+    }
+}
+
+/// Opaque everywhere, except — while `isOpen` — a soft pill around the
+/// system's password field (where the prompt's label is, 61pt above the
+/// bottom edge). Everything else, the user picture and name included, stays
+/// covered.
+struct LockPromptCutout: View {
+    var isOpen: Bool
+
+    var body: some View {
+        GeometryReader { geo in
+            Color.black
+                .overlay {
+                    Capsule()
+                        .frame(width: 300, height: 56)
+                        .blur(radius: 12)
+                        .position(x: geo.size.width / 2, y: geo.size.height - 61)
+                        .blendMode(.destinationOut)
+                        .opacity(isOpen ? 1 : 0)
+                }
+                .compositingGroup()
+        }
+    }
+}
