@@ -1,6 +1,18 @@
+# macOS
 .DS_Store
+
+# Xcode
 xcuserdata/
 DerivedData/
+build/
+*.xcresult
 *.profraw
+*.profdata
+
+# Swift Package Manager
+.build/
+.swiftpm/
+
+# Local reference material (not part of the app)
 inspo/
 inspo-videos/
