@@ -12,7 +12,11 @@
 //
 //  The window itself moves (it's exactly the cover's or the card's size,
 //  see `HomeScreenController`), driven frame by frame off the display's
-//  refresh, and the gradient window's copy of its shadow follows it.
+//  refresh — while dragged as well as while settling: each frame reads the
+//  pointer and puts the window under it, rather than moving on every mouse
+//  event (which can come far faster than the screen draws). Its shadow in
+//  the gradient window (`HomeShadowView`) is a bare layer that moves in the
+//  same frame; nothing on the way re-renders SwiftUI.
 //
 
 import AppKit
@@ -38,6 +42,8 @@ final class HomeCoverMover: NSObject {
     let widget: HomeWidget
     private let panel: NSPanel
     private let model: HomeOverlayModel
+    /// Where its shadow is drawn, in the gradient window.
+    weak var shadow: HomeShadowView?
     /// The display's other widget, kept clear of.
     weak var partner: HomeCoverMover?
 
@@ -59,6 +65,7 @@ final class HomeCoverMover: NSObject {
 
     // Dragging.
     private var dragStartMouse: CGPoint?
+    private var lastMouse: CGPoint?
     private var dragStartOrigin: CGPoint = .zero
     private var dragStartSpot: HomeCoverSpot = .center
     private var samples: [(time: TimeInterval, point: CGPoint)] = []
@@ -130,18 +137,19 @@ final class HomeCoverMover: NSObject {
         dragStartMouse != nil ? CGRect(origin: position, size: size) : frame(at: spot)
     }
 
-    /// Moves the window and tells the gradient window where its shadow goes.
+    /// Moves the window, and its shadow with it.
     private func move(to origin: CGPoint) {
         position = origin
-        panel.setFrameOrigin(origin)
-        let center = CGPoint(
-            x: origin.x - screenFrame.minX + size.width / 2,
-            y: screenFrame.maxY - origin.y - size.height / 2
-        )
-        switch widget {
-        case .cover: if model.coverCenter != center { model.coverCenter = center }
-        case .player: if model.playerCenter != center { model.playerCenter = center }
-        }
+        // The shadow's layer change is committed first (it goes through the
+        // render server), then the window moves: they reach the screen in
+        // the same frame instead of the shadow trailing by one.
+        shadow?.place(widget, frame: CGRect(
+            x: origin.x - screenFrame.minX,
+            y: origin.y - screenFrame.minY,
+            width: size.width,
+            height: size.height
+        ))
+        if panel.frame.origin != origin { panel.setFrameOrigin(origin) }
     }
 
     private func setHovered(_ hovering: Bool) {
@@ -153,20 +161,32 @@ final class HomeCoverMover: NSObject {
 
     // MARK: - Dragging
 
-    /// The pointer moved with the button down on the window.
+    /// The pointer moved with the button down on the window. The first
+    /// call picks the window up; from then on the display link keeps it
+    /// under the pointer (see `followPointer`).
     func dragChanged() {
+        guard dragStartMouse == nil else { return }
         let mouse = NSEvent.mouseLocation
-        let now = ProcessInfo.processInfo.systemUptime
-        if dragStartMouse == nil {
-            stopSettling()
-            dragStartMouse = mouse
-            dragStartOrigin = panel.frame.origin
-            dragStartSpot = spot
-            samples = []
-        }
+        velocity = .zero
+        dragStartMouse = mouse
+        lastMouse = nil
+        // Picked up mid-settle: from where it is on screen right now.
+        dragStartOrigin = position
+        dragStartSpot = spot
+        samples = []
+        followPointer()
+        startLink()
+    }
+
+    /// One frame of a drag: the window goes where the pointer is now.
+    private func followPointer() {
         guard let start = dragStartMouse else { return }
+        let mouse = NSEvent.mouseLocation
+        guard mouse != lastMouse else { return }
+        lastMouse = mouse
         move(to: CGPoint(x: dragStartOrigin.x + mouse.x - start.x, y: dragStartOrigin.y + mouse.y - start.y))
 
+        let now = ProcessInfo.processInfo.systemUptime
         samples.append((now, mouse))
         samples.removeAll { now - $0.time > 0.1 }
     }
@@ -174,7 +194,9 @@ final class HomeCoverMover: NSObject {
     /// Let go: off to the nearest spot, the way it was going.
     func dragEnded() {
         guard dragStartMouse != nil else { return }
+        followPointer()
         dragStartMouse = nil
+        lastMouse = nil
 
         var release = CGPoint.zero
         if let first = samples.first, let last = samples.last, last.time - first.time > 0.008 {
@@ -198,6 +220,19 @@ final class HomeCoverMover: NSObject {
         HomeCoverSpot.save(nearest, for: widget)
         settle(to: origin(for: nearest), velocity: release)
         partner?.makeRoom(for: frame(at: nearest), vacated: dragStartSpot)
+    }
+
+    /// Back to where it starts out (Settings' "Reset positions").
+    func returnHome() {
+        if dragStartMouse != nil { dragStartMouse = nil; samples = [] }
+        spot = widget.defaultSpot
+        HomeCoverSpot.save(spot, for: widget)
+        if panel.isVisible {
+            settle(to: origin(for: spot), velocity: .zero)
+        } else {
+            stopSettling()
+            move(to: origin(for: spot))
+        }
     }
 
     /// The other widget landed on this one: it glides off to the spot the
@@ -227,11 +262,17 @@ final class HomeCoverMover: NSObject {
         self.target = target
         self.velocity = velocity
         lastTick = nil
-        if link == nil, let view = panel.contentView {
-            let link = view.displayLink(target: self, selector: #selector(tick(_:)))
-            link.add(to: .main, forMode: .common)
-            self.link = link
-        }
+        startLink()
+    }
+
+    /// Frame by frame off the refresh of the display the window is on.
+    private func startLink() {
+        guard link == nil, let view = panel.contentView else { return }
+        let link = view.displayLink(target: self, selector: #selector(tick(_:)))
+        // Allow ProMotion displays their full rate.
+        link.preferredFrameRateRange = CAFrameRateRange(minimum: 60, maximum: 120, preferred: 120)
+        link.add(to: .main, forMode: .common)
+        self.link = link
     }
 
     private func stopSettling() {
@@ -241,6 +282,10 @@ final class HomeCoverMover: NSObject {
     }
 
     @objc private func tick(_ link: CADisplayLink) {
+        if dragStartMouse != nil {
+            followPointer()
+            return
+        }
         let now = link.timestamp
         let elapsed = min(lastTick.map { now - $0 } ?? (1.0 / 120), 1.0 / 30)
         lastTick = now
