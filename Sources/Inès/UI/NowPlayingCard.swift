@@ -31,12 +31,22 @@ struct NowPlayingCard: View {
     var artworkIsWallpaper = false
     /// Clicking the cover; nil leaves it inert.
     var onArtworkTap: (() -> Void)? = nil
+
+    @AppStorage(SettingsKey.cleanTitles) private var cleanTitles = false
     /// The card's window is on screen: the level bars listen to the music.
     var wavesLive = true
     /// 0: white type (the default); 1: dark ink, for a light artwork behind
     /// the glass (see `BackdropTone`). Changes fade.
     var inkDarkness: Double = 0
+    /// The lock screen's lyrics button, in the first slot in place of repeat
+    /// (as on the reference); nil keeps repeat.
+    var lyrics: LyricsToggle? = nil
     var onControl: (PlayerControl) -> Void = { _ in }
+
+    struct LyricsToggle {
+        var isOn: Bool
+        var action: () -> Void
+    }
 
     static let width: CGFloat = 360
     static let cornerRadius: CGFloat = 26.5
@@ -153,7 +163,7 @@ struct NowPlayingCard: View {
         ZStack {
             VStack(alignment: artworkIsWallpaper ? .center : .leading, spacing: 1.3) {
                 HStack(spacing: 2.5) {
-                    MarqueeText(text: track.title, font: .system(size: 16, weight: .semibold))
+                    MarqueeText(text: track.displayTitle(clean: cleanTitles), font: .system(size: 16, weight: .semibold))
                         .layoutPriority(1)
                     if isExplicit {
                         Image(systemName: "e.square.fill")
@@ -178,8 +188,14 @@ struct NowPlayingCard: View {
 
     private var controls: some View {
         HStack(spacing: 0) {
-            ToggleControlButton(symbol: track.repeatMode.symbol, isOn: track.repeatMode != .off, size: 20, diameter: 42) {
-                onControl(.cycleRepeat)
+            Group {
+                if let lyrics {
+                    LyricsButton(isOn: lyrics.isOn, size: 19, diameter: 42, action: lyrics.action)
+                } else {
+                    ToggleControlButton(symbol: track.repeatMode.symbol, isOn: track.repeatMode != .off, size: 20, diameter: 42) {
+                        onControl(.cycleRepeat)
+                    }
+                }
             }
             .frame(width: Self.slot)
 
@@ -200,17 +216,9 @@ struct NowPlayingCard: View {
             .offset(x: 1)
             .frame(width: Self.slot)
 
-            Group {
-                if let isFavorite = track.isFavorite {
-                    FavoriteButton(isOn: isFavorite, size: 20, diameter: 42) {
-                        onControl(.toggleFavorite)
-                    }
-                } else {
-                    // Spotify can't like tracks over AppleScript; shuffle instead.
-                    ToggleControlButton(symbol: "shuffle", isOn: track.shuffle, size: 20, diameter: 42) {
-                        onControl(.toggleShuffle)
-                    }
-                }
+            // Apple Music's favourite, or Spotify's Liked Songs (`SpotifyLibrary`).
+            FavoriteButton(isOn: track.isFavorite ?? false, size: 20, diameter: 42) {
+                onControl(.toggleFavorite)
             }
             .frame(width: Self.slot)
         }
@@ -283,8 +291,12 @@ struct MarqueeText: View {
     @ViewBuilder
     private func edgeMask(offset: CGFloat) -> some View {
         if overflows {
-            // The leading fade only appears once the text has moved off its start.
-            let leading = Self.fade * min(1, offset / Self.fade)
+            // The leading fade only appears once the text has moved off its
+            // start, and eases away again as the copy glides into the start's
+            // place: at the end of a loop the offset snaps back to 0, and a
+            // fade still up then would vanish in one frame.
+            let distance = textWidth + Self.gap
+            let leading = Self.fade * max(0, min(1, offset / Self.fade, (distance - offset) / Self.fade))
             HStack(spacing: 0) {
                 LinearGradient(colors: [.clear, .black], startPoint: .leading, endPoint: .trailing)
                     .frame(width: leading)
