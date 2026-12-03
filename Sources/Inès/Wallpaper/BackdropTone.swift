@@ -109,6 +109,16 @@ enum BackdropLuminance {
         }
         return result
     }
+
+    /// Average lightness of a part of a (small) image, the part given as
+    /// fractions of it from the top-left: what the desktop's cover and sticky
+    /// player measure their type against, off the cover's 8×8 backdrop.
+    static func part(of image: NSImage, x: ClosedRange<CGFloat>, y: ClosedRange<CGFloat>) -> Double? {
+        guard let cg = image.cgImage(forProposedRect: nil, context: nil, hints: nil),
+              let pixels = RGBAPixels(cg) else { return nil }
+        let w = CGFloat(pixels.width), h = CGFloat(pixels.height)
+        return pixels.average(x: (x.lowerBound * w, x.upperBound * w), y: (y.lowerBound * h, y.upperBound * h))
+    }
 }
 
 /// An 8-bit RGBA copy of a (small) image.
