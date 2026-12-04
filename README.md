@@ -1,60 +1,35 @@
+<br>
+
 <p align="center">
-  <img src="Assets/ines-icon.svg" width="128" alt="Inès icon">
+  <img src="Assets/ines-icon.png" width="168" alt="Inès">
 </p>
 
-<h1 align="center">Inès</h1>
+<p align="center">
+  <em>What you’re playing, on your lock screen, your desktop and your menu bar.</em>
+</p>
 
-<p align="center">What you’re playing, on your lock screen, your desktop and your menu bar.</p>
+<p align="center">
+  <img src="https://img.shields.io/badge/macOS-27.2+-111111?style=flat-square&logo=apple&logoColor=white" alt="macOS 27.2+">
+  <img src="https://img.shields.io/badge/Swift-SwiftUI-111111?style=flat-square&logo=swift&logoColor=white" alt="SwiftUI">
+  <img src="https://img.shields.io/badge/Spotify-Apple%20Music-111111?style=flat-square&logo=applemusic&logoColor=white" alt="Spotify and Apple Music">
+</p>
 
----
+<br>
 
-Inès is a macOS menu bar app. It shows the track playing in Spotify or Apple Music:
+Inès is a macOS menu bar app for Spotify and Apple Music. It puts animated album artwork and synced lyrics on your lock screen, the cover and a small player on your desktop, and the track on your Discord profile.
 
-- **Lock screen**: animated album artwork, with synced lyrics as an option.
-- **Desktop**: the cover in the centre of the screen, with a sticky player beside it.
-- **Menu bar**: a now playing item with playback controls.
-- **Discord**: what you're listening to on your profile, with the animated cover.
-- **Level bars**: they move with the music, using a system audio tap.
+## Why
 
-## Requirements
+Inès is heavily inspired by [Canapé](https://trycanape.com). I've been a paying Canapé user for a long time, and I always wanted to build something like it myself. Inès is that attempt: my own take on making the music you're playing part of your Mac.
 
-- macOS 27.2 or later
-- Xcode 27.2 or later
+A website for Inès is on the way.
 
-## Building
+## Build
+
+Requires macOS 27.2 and Xcode 27.2 or later.
 
 ```sh
 open Inès.xcodeproj
 ```
 
-Choose the **Inès** scheme and run it. Inès needs these permissions on first launch:
-
-- **Automation** for Spotify and Apple Music, to read what’s playing.
-- **Audio capture**, for the level bars. Nothing is recorded.
-
-## Project layout
-
-```
-.
-├── Assets/              Design sources (app icon SVG)
-├── Config/              Info.plist and entitlements
-├── Sources/Inès/
-│   ├── App/             App entry point and delegate
-│   ├── Discord/         Rich Presence over Discord's local socket, animated cover GIFs
-│   ├── Glass/           Liquid glass surfaces
-│   ├── Home/            Desktop cover and sticky player
-│   ├── LockScreen/      Lock screen window and login window monitoring
-│   ├── Lyrics/          Synced lyrics fetching and display
-│   ├── MenuBar/         Status item
-│   ├── NowPlaying/      Spotify / Apple Music now playing service
-│   ├── Settings/        Settings window
-│   ├── UI/              Shared views (card, scrub bar, controls)
-│   ├── Wallpaper/       Artwork canvas, shaders, wallpaper control
-│   ├── Waves/           Audio tap and spectrum analysis
-│   └── Resources/       Asset catalog
-├── Tests/
-│   ├── InèsTests/
-│   └── InèsUITests/
-├── docs/                Design and architecture notes
-└── Inès.xcodeproj
-```
+Run the **Inès** scheme. On first launch, allow Automation for Spotify and Apple Music, and Audio capture for the level bars (nothing is recorded).
