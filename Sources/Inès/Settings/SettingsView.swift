@@ -4,8 +4,9 @@
 //
 //  The settings window's views: a sidebar of places Inès shows up (the lock
 //  screen, the desktop, the menu bar), the chosen one's title for the
-//  toolbar, and its settings, each led by a live preview. Monochrome tiles
-//  after the app's icon, native grouped rows, nothing more.
+//  toolbar, and its settings, each led by a live preview. Coloured tiles as
+//  System Settings draws them (after BadgeIcon's "prominent" style: a
+//  white glyph on a softly lit colour), native grouped rows, nothing more.
 //
 
 import SwiftUI
@@ -33,7 +34,7 @@ enum SettingsPane: String, CaseIterable, Identifiable {
         case .desktop: "menubar.dock.rectangle"
         case .menuBar: "menubar.rectangle"
         case .discord: "DiscordMark"
-        case .about: "info"
+        case .about: "info.circle.fill"
         }
     }
 
@@ -42,12 +43,27 @@ enum SettingsPane: String, CaseIterable, Identifiable {
         self == .discord ? Image(symbol) : Image(systemName: symbol)
     }
 
-    /// The tile's fill, top to bottom: the app icon's graphite, or the
-    /// brand colour of a service Inès talks to.
-    var tileColors: [Color] {
+    /// The tile's colour (lit from the top by `Color.gradient`): System
+    /// Settings' own hues, and Discord's blurple for Discord.
+    var color: Color {
         switch self {
-        case .discord: [Color(red: 0.45, green: 0.52, blue: 1), DiscordStyle.blurple]
-        default: [Color(white: 0.27), Color(white: 0.09)]
+        case .general: Color(red: 0.56, green: 0.56, blue: 0.58)
+        case .lockScreen: Color(red: 0.0, green: 0.48, blue: 1.0)
+        case .desktop: Color(red: 0.69, green: 0.32, blue: 0.87)
+        case .menuBar: Color(red: 1.0, green: 0.58, blue: 0.0)
+        case .discord: DiscordStyle.blurple
+        case .about: Color(red: 0.56, green: 0.56, blue: 0.58)
+        }
+    }
+
+    /// The glyph's share of the tile: SF Symbols' boxes differ in shape, so
+    /// each is set to look the same weight.
+    var glyphScale: CGFloat {
+        switch self {
+        case .general, .about: 0.66
+        case .lockScreen: 0.56
+        case .desktop, .menuBar: 0.64
+        case .discord: 0.64
         }
     }
 
@@ -155,30 +171,25 @@ struct SettingsDetail: View {
 
 // MARK: - Pieces
 
-/// The app icon's look, small: a dark rounded tile with a white symbol.
+/// A badge as System Settings draws one: the pane's colour, lit from the
+/// top, and its glyph in white, fitted to the tile.
 struct PaneTile: View {
     let pane: SettingsPane
     var size: CGFloat = 22
 
     var body: some View {
-        RoundedRectangle(cornerRadius: size * 0.28, style: .continuous)
-            .fill(LinearGradient(colors: pane.tileColors, startPoint: .top, endPoint: .bottom))
+        let shape = RoundedRectangle(cornerRadius: size * 0.27, style: .continuous)
+        shape
+            .fill(pane.color.gradient)
+            .overlay { shape.strokeBorder(.black.opacity(0.08), lineWidth: 0.5) }
             .overlay {
-                RoundedRectangle(cornerRadius: size * 0.28, style: .continuous)
-                    .strokeBorder(.white.opacity(0.14), lineWidth: 0.5)
-            }
-            .overlay {
-                if pane.symbol == "DiscordMark" {
-                    pane.icon
-                        .resizable()
-                        .scaledToFit()
-                        .frame(width: size * 0.62)
-                        .foregroundStyle(.white)
-                } else {
-                    pane.icon
-                        .font(.system(size: size * 0.5, weight: .semibold))
-                        .foregroundStyle(.white)
-                }
+                pane.icon
+                    .resizable()
+                    .scaledToFit()
+                    .fontWeight(.semibold)
+                    .foregroundStyle(.white)
+                    .shadow(color: .black.opacity(0.12), radius: 0.5, y: 0.5)
+                    .frame(width: size * pane.glyphScale, height: size * pane.glyphScale)
             }
             .frame(width: size, height: size)
     }
@@ -203,7 +214,7 @@ private struct SidebarRow: View {
             .padding(.vertical, 6)
             .background {
                 RoundedRectangle(cornerRadius: 8, style: .continuous)
-                    .fill(.primary.opacity(isSelected ? 0.09 : isHovered ? 0.04 : 0))
+                    .fill(.primary.opacity(isSelected ? 0.08 : isHovered ? 0.035 : 0))
             }
             .contentShape(Rectangle())
         }
