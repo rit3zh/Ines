@@ -40,7 +40,7 @@ struct GeneralPane: View {
                     LabeledContent("Now playing") {
                         Text(track.displayTitle(clean: cleanTitles))
                             .foregroundStyle(.secondary)
-                            .contentTransition(.opacity)
+                            .contentTransition(.numericText())
                     }
                     .animation(.smooth, value: cleanTitles)
                 }
@@ -99,30 +99,16 @@ struct LockScreenPane: View {
             Section {
                 SettingToggle(
                     title: "Player card",
-                    detail: nil,
+                    detail: "Controls for what's playing, under the clock.",
                     isOn: $showsCard
                 )
-                LabeledContent("Glass") {
-                    HStack(spacing: 10) {
-                        ForEach(CardStyle.allCases) { option in
-                            StyleSwatch(style: option, isSelected: style == option) {
-                                withAnimation(.smooth) { style = option }
-                            }
-                        }
-                    }
-                    .frame(maxWidth: 300)
-                }
-                .disabled(!showsCard)
-            } header: {
-                PanePreview(height: 230) { LockScreenPreview(service: service, style: style) }
-            }
-
-            Section {
                 SettingToggle(
                     title: "Lyrics",
                     detail: "Beside the cover, in artwork mode.",
                     isOn: Binding(get: { lyrics.isEnabled }, set: { lyrics.setEnabled($0) })
                 )
+            } header: {
+                PanePreview(height: 230) { LockScreenPreview(service: service, lyrics: lyrics, style: style) }
             }
 
             Section {
@@ -132,6 +118,19 @@ struct LockScreenPane: View {
                     Text("Try it")
                     Text("Locks your Mac, as ⌃⌘Q does.")
                 }
+            } header: {
+                // In the header, straight on the window rather than in a grey
+                // row box: the tiles are pictures and carry their own edges.
+                VStack(alignment: .leading, spacing: 12) {
+                    Text("Glass")
+                        .font(.system(size: 13, weight: .semibold))
+                        .foregroundStyle(.primary)
+                    GlassStylePicker(selection: $style, accent: service.accent, artwork: service.cardArtwork)
+                        .disabled(!showsCard)
+                        .opacity(showsCard ? 1 : 0.45)
+                }
+                .textCase(nil)
+                .padding(.bottom, 14)
             }
         }
         .formStyle(.grouped)
@@ -149,6 +148,11 @@ struct DesktopPane: View {
     @AppStorage(SettingsKey.desktopPlayer) private var showsPlayer = true
     @AppStorage(SettingsKey.desktopPlayerFloats) private var playerFloats = false
     @AppStorage(SettingsKey.desktopWidgetGlass) private var showsGlass = true
+    /// The slider's own value while it's dragged: continuous, so the preview
+    /// follows the pointer smoothly; what's saved stays in 5% steps.
+    @State private var dragScale: Double?
+
+    private var shownScale: Double { dragScale ?? coverScale }
 
     private var artworkMode: Bool { service.showsMotionArtwork }
     private var active: Bool { artworkMode && showsDesktop }
@@ -162,7 +166,7 @@ struct DesktopPane: View {
                 PanePreview(height: 230) {
                     DesktopPreview(
                         service: service,
-                        coverScale: coverScale,
+                        coverScale: shownScale,
                         showsPlayer: showsPlayer,
                         showsGlass: showsGlass,
                         showsTitle: alwaysShowsTitle,
@@ -182,9 +186,17 @@ struct DesktopPane: View {
 
             Section("Cover") {
                 LabeledContent("Size") {
-                    // Continuous (no tick marks), kept to 5% steps.
+                    // Continuous under the pointer (the desktop's cover
+                    // glides along with it), settled on a 5% step when let go.
                     Slider(
-                        value: Binding(get: { coverScale }, set: { coverScale = ($0 * 20).rounded() / 20 }),
+                        value: Binding(
+                            get: { shownScale },
+                            set: { value in
+                                dragScale = value
+                                let fine = (value * 1000).rounded() / 1000
+                                if fine != coverScale { coverScale = fine }
+                            }
+                        ),
                         in: HomeWidget.coverScaleRange
                     ) {
                         EmptyView()
@@ -192,16 +204,20 @@ struct DesktopPane: View {
                         Image(systemName: "square.fill").font(.system(size: 7))
                     } maximumValueLabel: {
                         Image(systemName: "square.fill").font(.system(size: 12))
+                    } onEditingChanged: { editing in
+                        guard !editing else { return }
+                        coverScale = (coverScale * 20).rounded() / 20
+                        withAnimation(.smooth(duration: 0.3)) { dragScale = nil }
                     }
                     .foregroundStyle(.secondary)
                     .frame(maxWidth: 240)
 
-                    Text(coverScale, format: .percent.precision(.fractionLength(0)))
+                    Text((shownScale * 100).rounded() / 100, format: .percent.precision(.fractionLength(0)))
                         .font(.callout.monospacedDigit())
                         .foregroundStyle(.secondary)
                         .frame(width: 40, alignment: .trailing)
-                        .contentTransition(.numericText(value: coverScale))
-                        .animation(.snappy(duration: 0.25), value: coverScale)
+                        .contentTransition(.numericText(value: shownScale))
+                        .animation(.snappy(duration: 0.25), value: (shownScale * 100).rounded())
                 }
                 SettingToggle(title: "Always show title", isOn: $alwaysShowsTitle)
             }
@@ -223,7 +239,9 @@ struct DesktopPane: View {
             .disabled(!active)
         }
         .formStyle(.grouped)
-        .animation(.smooth(duration: 0.25), value: artworkMode)
+        .animation(.smooth(duration: 0.3), value: artworkMode)
+        .animation(.smooth(duration: 0.3), value: showsDesktop)
+        .animation(.smooth(duration: 0.3), value: showsPlayer)
     }
 }
 
@@ -247,12 +265,13 @@ struct MenuBarPane: View {
                 SettingToggle(title: "Include artist", isOn: $showsArtist)
                     .disabled(!showsSong)
             } header: {
-                PanePreview(height: 120) {
+                PanePreview(height: 112) {
                     MenuBarPreview(service: service, showsSong: showsSong, showsArtist: showsArtist, cleanTitles: cleanTitles)
                 }
             }
         }
         .formStyle(.grouped)
+        .animation(.smooth(duration: 0.3), value: showsSong)
     }
 }
 
@@ -289,41 +308,185 @@ struct AboutPane: View {
     }
 }
 
-// MARK: - Glass swatch
+// MARK: - Glass picker
 
-/// A live sample of the style's material over the silk backdrop, so the
-/// picker shows the actual glass rather than a flat colour guess.
-struct StyleSwatch: View {
+/// The card styles as a grid of tiles, each a miniature of the real card
+/// (live glass, the song's cover and colours) over the silk backdrop.
+struct GlassStylePicker: View {
+    @Binding var selection: CardStyle
+    var accent: Color
+    var artwork: NSImage?
+
+    private let columns = Array(repeating: GridItem(.flexible(), spacing: 12, alignment: .top), count: 3)
+
+    var body: some View {
+        LazyVGrid(columns: columns, spacing: 16) {
+            ForEach(CardStyle.allCases) { option in
+                GlassStyleTile(style: option, accent: accent, artwork: artwork, isSelected: selection == option) {
+                    withAnimation(.smooth(duration: 0.35)) { selection = option }
+                }
+            }
+        }
+    }
+}
+
+private struct GlassStyleTile: View {
     let style: CardStyle
+    let accent: Color
+    let artwork: NSImage?
     let isSelected: Bool
     let action: () -> Void
 
-    private let shape = RoundedRectangle(cornerRadius: 9, style: .continuous)
+    @State private var isHovered = false
+
+    private static let radius: CGFloat = 12
+    private var shape: RoundedRectangle { RoundedRectangle(cornerRadius: Self.radius, style: .continuous) }
 
     var body: some View {
         Button(action: action) {
-            VStack(spacing: 5) {
-                ZStack {
-                    SilkBackdrop(cardWidth: 80)
-                    GlassSurface(cornerRadius: 6, style: style, castsShadow: false)
-                        .padding(.horizontal, 10)
-                        .padding(.vertical, 7)
+            VStack(alignment: .leading, spacing: 8) {
+                preview
+                VStack(alignment: .leading, spacing: 1) {
+                    Text(style.title)
+                        .font(.system(size: 12, weight: .semibold))
+                        .foregroundStyle(.primary)
+                    Text(style.subtitle)
+                        .font(.system(size: 11))
+                        .foregroundStyle(.secondary)
                 }
-                .frame(height: 40)
-                .clipShape(shape)
-                .overlay { shape.strokeBorder(.white.opacity(0.12), lineWidth: 0.5) }
-                .padding(2.5)
-                .overlay {
-                    RoundedRectangle(cornerRadius: 11.5, style: .continuous)
-                        .strokeBorder(Color.accentColor, lineWidth: isSelected ? 2 : 0)
-                }
-                Text(style.title)
-                    .font(.system(size: 11, weight: isSelected ? .semibold : .regular))
-                    .foregroundStyle(isSelected ? .primary : .secondary)
+                .padding(.leading, 2)
             }
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
-        .frame(maxWidth: .infinity)
+        .onHover { isHovered = $0 }
+        .animation(.smooth(duration: 0.2), value: isHovered)
+        .animation(.smooth(duration: 0.25), value: isSelected)
+    }
+
+    private var preview: some View {
+        GeometryReader { geo in
+            let cardWidth = geo.size.width - 18
+            ZStack {
+                SilkBackdrop(cardWidth: cardWidth * 1.1)
+                MiniCard(style: style, accent: accent, artwork: artwork)
+                    .frame(width: cardWidth, height: cardWidth * 0.48)
+                    .scaleEffect(isHovered && !isSelected ? 1.03 : 1)
+            }
+            .frame(width: geo.size.width, height: geo.size.height)
+        }
+        .aspectRatio(1.55, contentMode: .fit)
+        .clipShape(shape)
+        .overlay { shape.strokeBorder(.primary.opacity(0.1), lineWidth: 0.5) }
+        // The selection ring sits just outside the tile, with a gap.
+        .padding(3)
+        .overlay {
+            RoundedRectangle(cornerRadius: Self.radius + 3, style: .continuous)
+                .strokeBorder(Color.accentColor, lineWidth: 2.5)
+                .opacity(isSelected ? 1 : 0)
+        }
+        .overlay(alignment: .topTrailing) {
+            Image(systemName: "checkmark.circle.fill")
+                .font(.system(size: 15, weight: .semibold))
+                .symbolRenderingMode(.palette)
+                .foregroundStyle(.white, Color.accentColor)
+                .shadow(color: .black.opacity(0.25), radius: 2, y: 1)
+                .padding(9)
+                .opacity(isSelected ? 1 : 0)
+                .scaleEffect(isSelected ? 1 : 0.6)
+        }
+    }
+}
+
+/// The player card in miniature: cover, title and artist lines, the
+/// scrubber and the transport, on the style's own glass.
+private struct MiniCard: View {
+    let style: CardStyle
+    let accent: Color
+    let artwork: NSImage?
+
+    var body: some View {
+        GeometryReader { geo in
+            let w = geo.size.width
+            let u = w / 100
+            VStack(alignment: .leading, spacing: 0) {
+                HStack(spacing: 5 * u) {
+                    cover.frame(width: 15 * u, height: 15 * u)
+                    VStack(alignment: .leading, spacing: 2.4 * u) {
+                        Capsule().fill(.white.opacity(0.95)).frame(width: 34 * u, height: 3.4 * u)
+                        Capsule().fill(.white.opacity(0.55)).frame(width: 24 * u, height: 3 * u)
+                    }
+                    Spacer(minLength: 0)
+                    bars(unit: u)
+                }
+                Spacer(minLength: 0)
+                GeometryReader { bar in
+                    ZStack(alignment: .leading) {
+                        Capsule().fill(.white.opacity(0.25))
+                        Capsule().fill(.white.opacity(0.85)).frame(width: bar.size.width * 0.45)
+                    }
+                }
+                .frame(height: 1.8 * u)
+                Spacer(minLength: 0)
+                // The lock screen's own row: lyrics, the transport, the heart.
+                HStack(spacing: 0) {
+                    ForEach(Self.controls, id: \.symbol) { control in
+                        Image(systemName: control.symbol)
+                            .font(.system(size: control.size * u, weight: control.weight))
+                            .opacity(control.isSide ? 0.75 : 1)
+                            .frame(maxWidth: .infinity)
+                    }
+                }
+                .padding(.horizontal, 1 * u)
+                .foregroundStyle(.white)
+            }
+            .padding(.horizontal, 6 * u)
+            .padding(.top, 5.5 * u)
+            .padding(.bottom, 4.5 * u)
+            .background {
+                GlassSurface(cornerRadius: 8 * u, style: style, accent: accent, castsShadow: false)
+            }
+        }
+        .environment(\.colorScheme, .dark)
+    }
+
+    private struct Control {
+        var symbol: String
+        var size: CGFloat
+        var weight: Font.Weight
+        var isSide = false
+    }
+
+    private static let controls = [
+        Control(symbol: "quote.bubble", size: 6, weight: .medium, isSide: true),
+        Control(symbol: "backward.fill", size: 7, weight: .bold),
+        Control(symbol: "pause.fill", size: 8.5, weight: .bold),
+        Control(symbol: "forward.fill", size: 7, weight: .bold),
+        Control(symbol: "heart", size: 6, weight: .medium, isSide: true),
+    ]
+
+    private var cover: some View {
+        let shape = RoundedRectangle(cornerRadius: 3, style: .continuous)
+        return ZStack {
+            shape.fill(accent.opacity(0.5))
+            if let artwork {
+                Image(nsImage: artwork)
+                    .resizable()
+                    .interpolation(.medium)
+                    .aspectRatio(contentMode: .fill)
+            }
+        }
+        .clipShape(shape)
+    }
+
+    private func bars(unit u: CGFloat) -> some View {
+        HStack(alignment: .center, spacing: 0.9 * u) {
+            ForEach(Array([0.45, 0.8, 1, 0.65, 0.35].enumerated()), id: \.offset) { _, h in
+                Capsule()
+                    .fill(style.accentBars ? accent : .white.opacity(0.6))
+                    .frame(width: 1.1 * u, height: 5 * u * h)
+            }
+        }
+        .frame(height: 5 * u)
     }
 }
