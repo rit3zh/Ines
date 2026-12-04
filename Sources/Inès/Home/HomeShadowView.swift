@@ -2,35 +2,37 @@
 //  HomeShadowView.swift
 //  Inès
 //
-//  The shadows of the desktop cover and the sticky player, drawn in the
-//  gradient's window (below the desktop icons) so the widgets' own windows
-//  are exactly the widget and never take a click meant for the desktop.
+//  The shadows of the desktop cover and the sticky player.
 //
-//  They're plain Core Animation layers, laid over the gradient's SwiftUI
-//  view and moved directly by `HomeCoverMover` every frame of a drag or a
-//  settle. Moving them through SwiftUI re-rendered the whole full-screen
-//  gradient (with its 60 pt blur) on every mouse event, which is what made
-//  dragging choppy; a layer with a fixed `shadowPath` costs next to nothing
-//  to move.
+//  Each is drawn in a window of its own, a little larger than the widget,
+//  attached under the widget's window as a child window. The window server
+//  moves a child with its parent in the same frame, so the shadow stays
+//  glued to the widget however it moves: dragged (the window server drags
+//  the widget, see `HomeCoverMover`), springing to a spot, or resizing.
+//  Earlier the shadows were layers in the gradient's window, moved by hand
+//  after the widget, and on a fast drag they could land a frame behind.
 //
-//  The plates are only shadow: no fill, and masked to outside the widget's
-//  shape. The widget's window and this one are composited separately, so
-//  on a fast drag the shadow can land a frame behind the window; a filled
-//  plate then showed as a black slab trailing the widget. Now all that can
-//  trail is a soft edge of shadow, and each move is committed straight away
-//  rather than at the end of the run loop, so the two land together.
+//  The shadow's window never takes the mouse, so the widget's window stays
+//  exactly the widget and clicks around it reach the desktop.
+//
+//  The plate is only shadow: no fill, and masked to outside the widget's
+//  shape, so nothing of it ever shows through the widget.
 //
 
 import AppKit
 import Observation
 import QuartzCore
 
-final class HomeShadowView: NSView {
+final class HomeShadow {
+    let widget: HomeWidget
+    /// The shadow's window: a child of the widget's, just below it.
+    let panel: NSPanel
     private let model: HomeOverlayModel
-    private let coverPlate = CALayer()
-    private let playerPlate = CALayer()
-    private var coverShown = false
-    private var playerShown = false
+    private let plate = CALayer()
+    private let cutout = CAShapeLayer()
+    private var isShown = false
+    /// The widget size the plate is shaped for.
+    private var shapedSize: CGSize = .zero
 
     private enum Look {
         // Canapé's: tight, and dropped a little.
@@ -42,97 +44,96 @@ final class HomeShadowView: NSView {
         static let inset: CGFloat = 2
         /// Hidden, it shrinks a touch, as the widget does.
         static let hiddenScale: CGFloat = 0.96
-        /// How far past the widget the shadow can reach (blur and drop).
+        /// How far past the widget the shadow can reach (blur and drop):
+        /// the shadow window's margin around the widget.
         static let reach: CGFloat = radius * 2 + drop + 8
     }
 
-    private let coverCutout = CAShapeLayer()
-    private let playerCutout = CAShapeLayer()
-
-    init(model: HomeOverlayModel) {
+    init(widget: HomeWidget, model: HomeOverlayModel) {
+        self.widget = widget
         self.model = model
-        super.init(frame: .zero)
-        wantsLayer = true
-        layer?.masksToBounds = false
-        for (plate, cutout) in [(coverPlate, coverCutout), (playerPlate, playerCutout)] {
-            // Shadow only: drawn off `shadowPath`, with nothing filled in.
-            plate.backgroundColor = nil
-            plate.cornerCurve = .continuous
-            plate.shadowColor = NSColor.black.cgColor
-            plate.shadowOpacity = Look.opacity
-            plate.shadowRadius = Look.radius
-            // Layer space is bottom-up here: a drop is a negative offset.
-            plate.shadowOffset = CGSize(width: 0, height: -Look.drop)
-            plate.opacity = 0
-            plate.transform = CATransform3DMakeScale(Look.hiddenScale, Look.hiddenScale, 1)
-            // Nothing moves on its own: the mover drives every frame.
-            plate.actions = ["position": NSNull(), "bounds": NSNull(), "shadowPath": NSNull(),
-                             "cornerRadius": NSNull(), "opacity": NSNull(), "transform": NSNull()]
-            // Everything but the widget's own shape: the shadow never shows
-            // through where the widget is (or where it was a frame ago).
-            cutout.fillRule = .evenOdd
-            cutout.fillColor = NSColor.black.cgColor
-            cutout.actions = ["position": NSNull(), "bounds": NSNull(), "path": NSNull(), "frame": NSNull()]
-            plate.mask = cutout
-            plate.isHidden = true
-            layer?.addSublayer(plate)
-        }
+
+        panel = HomeShadowPanel(
+            contentRect: CGRect(x: 0, y: 0, width: 10, height: 10),
+            styleMask: [.borderless, .nonactivatingPanel],
+            backing: .buffered,
+            defer: false
+        )
+        panel.isOpaque = false
+        panel.backgroundColor = .clear
+        panel.hasShadow = false
+        panel.ignoresMouseEvents = true
+        panel.isReleasedWhenClosed = false
+        panel.hidesOnDeactivate = false
+        panel.animationBehavior = .none
+        panel.collectionBehavior = [.canJoinAllSpaces, .stationary, .ignoresCycle, .fullScreenNone]
+
+        let view = NSView()
+        view.wantsLayer = true
+        view.layer?.masksToBounds = false
+        panel.contentView = view
+
+        // Shadow only: drawn off `shadowPath`, with nothing filled in.
+        plate.backgroundColor = nil
+        plate.cornerCurve = .continuous
+        plate.shadowColor = NSColor.black.cgColor
+        plate.shadowOpacity = Look.opacity
+        plate.shadowRadius = Look.radius
+        // Layer space is bottom-up here: a drop is a negative offset.
+        plate.shadowOffset = CGSize(width: 0, height: -Look.drop)
+        plate.opacity = 0
+        plate.transform = CATransform3DMakeScale(Look.hiddenScale, Look.hiddenScale, 1)
+        plate.actions = ["position": NSNull(), "bounds": NSNull(), "shadowPath": NSNull(),
+                         "cornerRadius": NSNull(), "opacity": NSNull(), "transform": NSNull()]
+        // Everything but the widget's own shape.
+        cutout.fillRule = .evenOdd
+        cutout.fillColor = NSColor.black.cgColor
+        cutout.actions = ["position": NSNull(), "bounds": NSNull(), "path": NSNull(), "frame": NSNull()]
+        plate.mask = cutout
+        view.layer?.addSublayer(plate)
+
         track()
     }
 
-    @available(*, unavailable)
-    required init?(coder: NSCoder) {
-        fatalError("init(coder:) has not been implemented")
+    /// Hangs the shadow under the widget's window: from now on it moves,
+    /// shows, hides and changes level with it.
+    func attach(to widgetPanel: NSWindow) {
+        widgetPanel.addChildWindow(panel, ordered: .below)
     }
 
-    override func hitTest(_ point: NSPoint) -> NSView? { nil }
+    /// The shadow's window for a widget at `frame` (AppKit screen space).
+    static func frame(around frame: CGRect) -> CGRect {
+        frame.insetBy(dx: -Look.reach, dy: -Look.reach)
+    }
 
-    /// Puts a widget's shadow under it. `frame` is the widget's window frame
-    /// relative to the display's bottom-left corner (AppKit orientation).
-    func place(_ widget: HomeWidget, frame: CGRect) {
-        let plate = plate(for: widget)
-        let rect = frame.insetBy(dx: Look.inset, dy: Look.inset)
+    /// Fits the shadow to the widget at `frame` (AppKit screen space).
+    func place(widgetFrame frame: CGRect) {
+        let outer = Self.frame(around: frame)
+        if panel.frame != outer { panel.setFrame(outer, display: false) }
+        guard frame.size != shapedSize else { return }
+        shapedSize = frame.size
+
+        let reach = Look.reach
+        let rect = CGRect(origin: CGPoint(x: reach, y: reach), size: frame.size)
+            .insetBy(dx: Look.inset, dy: Look.inset)
         let radius = max(widget.cornerRadius(for: frame.size) - Look.inset, 0)
         CATransaction.begin()
         CATransaction.setDisableActions(true)
-        if plate.bounds.size != rect.size || plate.cornerRadius != radius {
-            plate.bounds = CGRect(origin: .zero, size: rect.size)
-            plate.cornerRadius = radius
-            plate.shadowPath = CGPath(
-                roundedRect: plate.bounds, cornerWidth: radius, cornerHeight: radius, transform: nil
-            )
-            let cutout = cutout(for: widget)
-            let reach = Look.reach
-            cutout.frame = plate.bounds.insetBy(dx: -reach, dy: -reach)
-            let path = CGMutablePath()
-            path.addRect(CGRect(origin: .zero, size: cutout.frame.size))
-            // The widget itself, in the cutout's space.
-            let widgetRadius = widget.cornerRadius(for: frame.size)
-            path.addRoundedRect(
-                in: CGRect(origin: .zero, size: frame.size).offsetBy(dx: reach - Look.inset, dy: reach - Look.inset),
-                cornerWidth: widgetRadius, cornerHeight: widgetRadius
-            )
-            cutout.path = path
-        }
+        plate.bounds = CGRect(origin: .zero, size: rect.size)
         plate.position = CGPoint(x: rect.midX, y: rect.midY)
-        plate.isHidden = false
+        plate.cornerRadius = radius
+        plate.shadowPath = CGPath(roundedRect: plate.bounds, cornerWidth: radius, cornerHeight: radius, transform: nil)
+        cutout.frame = plate.bounds.insetBy(dx: -reach, dy: -reach)
+        let path = CGMutablePath()
+        path.addRect(CGRect(origin: .zero, size: cutout.frame.size))
+        // The widget itself, in the cutout's space.
+        let widgetRadius = widget.cornerRadius(for: frame.size)
+        path.addRoundedRect(
+            in: CGRect(origin: .zero, size: frame.size).offsetBy(dx: reach - Look.inset, dy: reach - Look.inset),
+            cornerWidth: widgetRadius, cornerHeight: widgetRadius
+        )
+        cutout.path = path
         CATransaction.commit()
-        // Off to the window server now, with the widget's window move.
-        CATransaction.flush()
-    }
-
-    private func cutout(for widget: HomeWidget) -> CAShapeLayer {
-        switch widget {
-        case .cover: coverCutout
-        case .player: playerCutout
-        }
-    }
-
-    private func plate(for widget: HomeWidget) -> CALayer {
-        switch widget {
-        case .cover: coverPlate
-        case .player: playerPlate
-        }
     }
 
     // MARK: - Showing
@@ -141,24 +142,22 @@ final class HomeShadowView: NSView {
     /// player's too unless it's off or floating (its window casts its own).
     private func track() {
         let shown = withObservationTracking {
-            (model.isShown, model.isShown && model.showsPlayer && !model.playerFloats)
+            switch widget {
+            case .cover: model.isShown
+            case .player: model.isShown && model.showsPlayer && !model.playerFloats
+            }
         } onChange: {
             // Fires before the change lands; read the new values a beat later.
             Task { @MainActor [weak self] in self?.track() }
         }
-        if shown.0 != coverShown {
-            coverShown = shown.0
-            fade(coverPlate, shown: shown.0)
-        }
-        if shown.1 != playerShown {
-            playerShown = shown.1
-            fade(playerPlate, shown: shown.1)
-        }
+        guard shown != isShown else { return }
+        isShown = shown
+        fade(shown: shown)
     }
 
     /// The widgets' own fade (`HomeOverlayView.showAnimation`): opacity and
     /// a touch of scale.
-    private func fade(_ plate: CALayer, shown: Bool) {
+    private func fade(shown: Bool) {
         let presented = plate.presentation()
         let fromOpacity = presented?.opacity ?? plate.opacity
         let fromTransform = presented?.transform ?? plate.transform
@@ -187,4 +186,10 @@ final class HomeShadowView: NSView {
         group.timingFunction = timing
         plate.add(group, forKey: "fade")
     }
+}
+
+/// Never takes focus or the pointer.
+private final class HomeShadowPanel: NSPanel {
+    override var canBecomeKey: Bool { false }
+    override var canBecomeMain: Bool { false }
 }
