@@ -55,7 +55,7 @@ struct DiscordPane: View {
                 } label: {
                     Text("Listening to")
                     Text("Your status reads “Listening to \(statusName)”.")
-                        .contentTransition(.interpolate)
+                        .contentTransition(.numericText())
                 }
 
                 SettingToggle(
@@ -165,7 +165,7 @@ private struct DiscordConnectHero: View {
                     .font(.system(size: 12))
                     .foregroundStyle(.secondary)
                     .fixedSize(horizontal: false, vertical: true)
-                    .contentTransition(.interpolate)
+                    .contentTransition(.numericText())
             }
 
             Spacer(minLength: 8)
@@ -233,7 +233,7 @@ private struct DiscordSignInRow: View {
         } label: {
             Text("Discord login")
             Text(detail)
-                .contentTransition(.interpolate)
+                .contentTransition(.numericText())
         }
     }
 
@@ -265,7 +265,7 @@ private struct DiscordAccountRow: View {
                     .font(.system(size: 12))
                     .foregroundStyle(.secondary)
                     .lineLimit(1)
-                    .contentTransition(.interpolate)
+                    .contentTransition(.numericText())
             }
 
             Spacer(minLength: 8)
@@ -351,8 +351,6 @@ private struct DiscordProfilePreview: View {
 
     var body: some View {
         ZStack {
-            backdrop
-
             if let track = service.track {
                 VStack(spacing: 10) {
                     statusLine(track)
@@ -370,6 +368,8 @@ private struct DiscordProfilePreview: View {
                 .transition(.blurReplace)
             }
         }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .background { backdrop }
         .environment(\.colorScheme, .dark)
         .animation(.smooth(duration: 0.35), value: service.track?.id)
         .animation(.smooth(duration: 0.3), value: listeningTo)
@@ -397,6 +397,7 @@ private struct DiscordProfilePreview: View {
             }
             LinearGradient(colors: [.black.opacity(0.1), .black.opacity(0.45)], startPoint: .top, endPoint: .bottom)
         }
+        .clipped()
         .animation(.smooth(duration: 0.6), value: service.track?.artworkKey)
     }
 
@@ -420,12 +421,12 @@ private struct DiscordProfilePreview: View {
                 Text(discord.user?.displayName ?? "You")
                     .font(.system(size: 12, weight: .semibold))
                     .foregroundStyle(.white)
-                    .contentTransition(.interpolate)
+                    .contentTransition(.numericText())
                 Text("Listening to \(Text(statusName(track)).bold())")
                     .font(.system(size: 11))
                     .foregroundStyle(.white.opacity(0.7))
                     .lineLimit(1)
-                    .contentTransition(.interpolate)
+                    .contentTransition(.numericText())
             }
             Spacer(minLength: 0)
         }
@@ -437,7 +438,7 @@ private struct DiscordProfilePreview: View {
             Text("Listening to \(track.source.displayName)")
                 .font(.system(size: 11, weight: .bold))
                 .foregroundStyle(.white.opacity(0.85))
-                .contentTransition(.interpolate)
+                .contentTransition(.numericText())
 
             HStack(spacing: 12) {
                 artwork(track)
@@ -460,14 +461,14 @@ private struct DiscordProfilePreview: View {
                     }
                 }
                 .lineLimit(1)
-                .contentTransition(.interpolate)
+                .contentTransition(.numericText())
                 Spacer(minLength: 0)
             }
 
             if !hidesButton {
                 Text(track.source == .spotify ? "Open in Spotify" : "Open in Apple Music")
                     .font(.system(size: 12, weight: .medium))
-                    .contentTransition(.interpolate)
+                    .contentTransition(.numericText())
                     .foregroundStyle(.white)
                     .frame(maxWidth: .infinity)
                     .padding(.vertical, 6)
