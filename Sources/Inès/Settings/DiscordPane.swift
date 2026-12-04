@@ -50,11 +50,12 @@ struct DiscordPane: View {
                         .tag(DiscordListeningTo.service)
                     Label("Artist", systemImage: "music.mic")
                         .tag(DiscordListeningTo.artist)
+                    Label("Song", systemImage: "music.note")
+                        .tag(DiscordListeningTo.song)
                 } label: {
                     Text("Listening to")
-                    Text(listeningTo == .service
-                         ? "Your status reads “Listening to \(source.displayName)”."
-                         : "Your status reads the artist’s name.")
+                    Text("Your status reads “Listening to \(statusName)”.")
+                        .contentTransition(.interpolate)
                 }
 
                 SettingToggle(
@@ -69,7 +70,10 @@ struct DiscordPane: View {
 
                 Picker(selection: $badge) {
                     Text("None").tag(DiscordArtworkBadge.none)
-                    Text(source.displayName).tag(DiscordArtworkBadge.service)
+                    Label { Text(source.displayName) } icon: { PlayerIcon(source: source, size: 16) }
+                        .tag(DiscordArtworkBadge.service)
+                    Label { Text("Inès") } icon: { InesIcon(size: 16) }
+                        .tag(DiscordArtworkBadge.ines)
                 } label: {
                     Text("Artwork badge")
                     Text("A small logo at the corner of the cover.")
@@ -105,6 +109,17 @@ struct DiscordPane: View {
         .animation(.smooth(duration: 0.25), value: discord.artworkPhase)
         .animation(.smooth(duration: 0.25), value: animated)
         .animation(.smooth(duration: 0.25), value: discord.auth.state)
+        .animation(.smooth(duration: 0.3), value: listeningTo)
+        .animation(.smooth(duration: 0.3), value: service.track?.id)
+    }
+
+    /// What follows "Listening to" for the song playing (or a stand-in).
+    private var statusName: String {
+        switch listeningTo {
+        case .service: source.displayName
+        case .artist: service.track?.artist ?? "the artist"
+        case .song: service.track.map { $0.displayTitle(clean: UserDefaults.standard.bool(forKey: SettingsKey.cleanTitles)) } ?? "the song"
+        }
     }
 
     private var animatedDetail: String {
@@ -150,7 +165,7 @@ private struct DiscordConnectHero: View {
                     .font(.system(size: 12))
                     .foregroundStyle(.secondary)
                     .fixedSize(horizontal: false, vertical: true)
-                    .contentTransition(.opacity)
+                    .contentTransition(.interpolate)
             }
 
             Spacer(minLength: 8)
@@ -218,7 +233,7 @@ private struct DiscordSignInRow: View {
         } label: {
             Text("Discord login")
             Text(detail)
-                .contentTransition(.opacity)
+                .contentTransition(.interpolate)
         }
     }
 
@@ -250,7 +265,7 @@ private struct DiscordAccountRow: View {
                     .font(.system(size: 12))
                     .foregroundStyle(.secondary)
                     .lineLimit(1)
-                    .contentTransition(.opacity)
+                    .contentTransition(.interpolate)
             }
 
             Spacer(minLength: 8)
@@ -362,6 +377,8 @@ private struct DiscordProfilePreview: View {
         .animation(.smooth(duration: 0.3), value: showsAlbum)
         .animation(.smooth(duration: 0.3), value: hidesButton)
         .animation(.smooth(duration: 0.3), value: animated)
+        .animation(.smooth(duration: 0.3), value: cleanTitles)
+        .animation(.smooth(duration: 0.3), value: discord.user?.displayName)
     }
 
     /// The album's colours, blurred, as a profile theme would carry them.
@@ -383,6 +400,14 @@ private struct DiscordProfilePreview: View {
         .animation(.smooth(duration: 0.6), value: service.track?.artworkKey)
     }
 
+    private func statusName(_ track: NowPlaying) -> String {
+        switch listeningTo {
+        case .service: track.source.displayName
+        case .artist: track.artist
+        case .song: track.displayTitle(clean: cleanTitles)
+        }
+    }
+
     // The member list's line: avatar, name, "Listening to …".
     private func statusLine(_ track: NowPlaying) -> some View {
         HStack(spacing: 8) {
@@ -395,13 +420,12 @@ private struct DiscordProfilePreview: View {
                 Text(discord.user?.displayName ?? "You")
                     .font(.system(size: 12, weight: .semibold))
                     .foregroundStyle(.white)
-                Text("Listening to \(Text(listeningTo == .service ? track.source.displayName : track.artist).bold())")
+                    .contentTransition(.interpolate)
+                Text("Listening to \(Text(statusName(track)).bold())")
                     .font(.system(size: 11))
                     .foregroundStyle(.white.opacity(0.7))
                     .lineLimit(1)
-                    .contentTransition(.opacity)
-                    .id(listeningTo)
-                    .transition(.blurReplace)
+                    .contentTransition(.interpolate)
             }
             Spacer(minLength: 0)
         }
@@ -413,6 +437,7 @@ private struct DiscordProfilePreview: View {
             Text("Listening to \(track.source.displayName)")
                 .font(.system(size: 11, weight: .bold))
                 .foregroundStyle(.white.opacity(0.85))
+                .contentTransition(.interpolate)
 
             HStack(spacing: 12) {
                 artwork(track)
@@ -428,19 +453,21 @@ private struct DiscordProfilePreview: View {
                         Text(track.album)
                             .font(.system(size: 12))
                             .foregroundStyle(.white.opacity(0.55))
-                            .transition(.blurReplace)
+                            .transition(.blurReplace.combined(with: .move(edge: .top)))
                     }
                     if track.duration > 0 {
                         DiscordProgress(track: track).padding(.top, 5)
                     }
                 }
                 .lineLimit(1)
+                .contentTransition(.interpolate)
                 Spacer(minLength: 0)
             }
 
             if !hidesButton {
                 Text(track.source == .spotify ? "Open in Spotify" : "Open in Apple Music")
                     .font(.system(size: 12, weight: .medium))
+                    .contentTransition(.interpolate)
                     .foregroundStyle(.white)
                     .frame(maxWidth: .infinity)
                     .padding(.vertical, 6)
@@ -491,12 +518,14 @@ private struct DiscordProfilePreview: View {
             }
         }
         .overlay(alignment: .bottomTrailing) {
-            if badge == .service {
-                PlayerIcon(source: track.source, size: 22)
-                    .padding(2)
-                    .background(Circle().fill(DiscordStyle.card))
-                    .offset(x: 6, y: 6)
-                    .transition(.scale(scale: 0.5).combined(with: .opacity))
+            if badge != .none {
+                Group {
+                    if badge == .ines { InesIcon(size: 22) } else { PlayerIcon(source: track.source, size: 22) }
+                }
+                .padding(2)
+                .background(Circle().fill(DiscordStyle.card))
+                .offset(x: 6, y: 6)
+                .transition(.scale(scale: 0.5).combined(with: .opacity))
             }
         }
         .animation(.smooth(duration: 0.4), value: showsGIF)
@@ -514,6 +543,8 @@ private struct DiscordProgress: View {
             let fraction = track.duration > 0 ? elapsed / track.duration : 0
             HStack(spacing: 8) {
                 Text(Self.time(elapsed))
+                    .contentTransition(.numericText(value: elapsed.rounded(.down)))
+                    .animation(.snappy(duration: 0.3), value: Int(elapsed))
                 GeometryReader { geo in
                     Capsule().fill(.white.opacity(0.2))
                         .overlay(alignment: .leading) {
@@ -522,11 +553,13 @@ private struct DiscordProgress: View {
                         }
                 }
                 .frame(height: 4)
+                .animation(.linear(duration: 1), value: Int(elapsed))
                 Text(Self.time(track.duration))
+                    .contentTransition(.numericText(value: track.duration))
+                    .animation(.snappy(duration: 0.3), value: track.duration)
             }
             .font(.system(size: 10, weight: .medium).monospacedDigit())
             .foregroundStyle(.white.opacity(0.7))
-            .animation(.linear(duration: 1), value: Int(elapsed))
         }
         .frame(maxWidth: 220)
     }
@@ -555,6 +588,17 @@ struct PlayerIcon: View {
             }
         }
         .frame(width: size, height: size)
+    }
+}
+
+/// Inès's own icon, as the badge shows it.
+private struct InesIcon: View {
+    var size: CGFloat
+
+    var body: some View {
+        Image(nsImage: NSApp.applicationIconImage)
+            .resizable()
+            .frame(width: size, height: size)
     }
 }
 
