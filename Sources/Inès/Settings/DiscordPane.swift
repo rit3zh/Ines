@@ -62,6 +62,10 @@ struct DiscordPane: View {
                     detail: animatedDetail,
                     isOn: $animated
                 )
+                if animated {
+                    DiscordSignInRow(auth: discord.auth)
+                        .transition(.opacity)
+                }
 
                 Picker(selection: $badge) {
                     Text("None").tag(DiscordArtworkBadge.none)
@@ -99,17 +103,21 @@ struct DiscordPane: View {
         .onDisappear { discord.setPreviewing(false) }
         .animation(.smooth(duration: 0.35), value: isLinked)
         .animation(.smooth(duration: 0.25), value: discord.artworkPhase)
+        .animation(.smooth(duration: 0.25), value: animated)
+        .animation(.smooth(duration: 0.25), value: discord.auth.state)
     }
 
     private var animatedDetail: String {
-        guard animated else { return "The album’s motion cover plays on your profile, when it has one." }
+        guard animated else { return "Plays the album’s motion cover, when it has one." }
         return switch discord.artworkPhase {
-        case .preparing: "Making this album’s animated cover…"
-        case .ready: "This album has a motion cover. It plays on your profile once you connect."
-        case .animated: "This album’s motion cover is playing on your profile."
-        case .noMotion: "This album has no motion cover, so its cover shows still."
-        case .failed: "Couldn’t upload the animated cover, so Discord shows the still one. Inès will try again."
-        case .still: "The album’s motion cover plays on your profile, when it has one."
+        case .preparing: "Preparing this album’s motion cover…"
+        case .ready: "Ready. It plays once you connect."
+        case .animated: "Playing on your profile."
+        case .noMotion: "This album has no motion cover."
+        case .failed: discord.auth.isSignedIn
+            ? "Couldn’t upload it, so the still cover shows. Inès will try again."
+            : "Couldn’t upload it. Sign in below to upload through Discord."
+        case .still: "Plays the album’s motion cover, when it has one."
         }
     }
 }
@@ -124,7 +132,7 @@ private struct DiscordConnectHero: View {
     var body: some View {
         HStack(spacing: 14) {
             RoundedRectangle(cornerRadius: 13, style: .continuous)
-                .fill(LinearGradient(colors: SettingsPane.discord.tileColors, startPoint: .top, endPoint: .bottom))
+                .fill(DiscordStyle.blurple.gradient)
                 .overlay {
                     Image("DiscordMark")
                         .resizable()
@@ -181,6 +189,45 @@ private struct DiscordConnectHero: View {
             .tint(DiscordStyle.blurple)
             .controlSize(.large)
             .disabled(discord.status == .notSetUp)
+        }
+    }
+}
+
+// MARK: - Sign in
+
+/// Signing in to Discord, so the motion cover goes up on Discord's own CDN
+/// and shows on the profile as soon as it's set.
+private struct DiscordSignInRow: View {
+    let auth: DiscordAuth
+
+    var body: some View {
+        LabeledContent {
+            switch auth.state {
+            case .signedIn:
+                Button("Sign Out") { auth.signOut() }
+            case .waiting:
+                HStack(spacing: 8) {
+                    ProgressView().controlSize(.small)
+                    Button("Cancel") { auth.cancel() }
+                }
+            case .signedOut, .failed:
+                Button("Sign In…") { auth.signIn() }
+                    .buttonStyle(.borderedProminent)
+                    .tint(DiscordStyle.blurple)
+            }
+        } label: {
+            Text("Discord login")
+            Text(detail)
+                .contentTransition(.opacity)
+        }
+    }
+
+    private var detail: String {
+        switch auth.state {
+        case .signedIn: "Signed in. Covers upload to Discord."
+        case .waiting: "Finish in your browser."
+        case .failed(let reason): reason
+        case .signedOut: "So the motion cover shows instantly."
         }
     }
 }
