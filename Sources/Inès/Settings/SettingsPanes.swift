@@ -25,7 +25,7 @@ struct GeneralPane: View {
             Section {
                 SettingToggle(
                     title: "Artwork mode",
-                    detail: "The album fills the lock screen and desktop while music plays. Clicking the cover on the lock screen does the same.",
+                    detail: "The album fills the lock screen and desktop while music plays.",
                     isOn: Binding(get: { service.showsMotionArtwork }, set: { service.setShowsMotionArtwork($0) })
                 )
             }
@@ -33,7 +33,7 @@ struct GeneralPane: View {
             Section {
                 SettingToggle(
                     title: "Clean up song titles",
-                    detail: "Hides “Remastered”, “Radio Edit”, “feat.” and the like. Live, acoustic and remix versions keep their names.",
+                    detail: "Hides “Remastered”, “feat.” and the like.",
                     isOn: $cleanTitles
                 )
                 if let track = service.track, track.displayTitle(clean: true) != track.title {
@@ -99,7 +99,7 @@ struct LockScreenPane: View {
             Section {
                 SettingToggle(
                     title: "Player card",
-                    detail: "The song, its controls and level bars over the lock screen.",
+                    detail: nil,
                     isOn: $showsCard
                 )
                 LabeledContent("Glass") {
@@ -120,7 +120,7 @@ struct LockScreenPane: View {
             Section {
                 SettingToggle(
                     title: "Lyrics",
-                    detail: "Synced lyrics beside the cover, in artwork mode. Turning them on turns artwork mode on.",
+                    detail: "Beside the cover, in artwork mode.",
                     isOn: Binding(get: { lyrics.isEnabled }, set: { lyrics.setEnabled($0) })
                 )
             }
@@ -156,19 +156,8 @@ struct DesktopPane: View {
     var body: some View {
         Form {
             Section {
-                SettingToggle(
-                    title: "Artwork on desktop",
-                    detail: artworkMode
-                        ? "The album over your wallpaper, with the cover and a player you can drag anywhere."
-                        : "Needs artwork mode, which is off.",
-                    isOn: $showsDesktop
-                )
-                .disabled(!artworkMode)
-                if !artworkMode {
-                    LabeledContent("Artwork mode") {
-                        Button("Turn On") { service.setShowsMotionArtwork(true) }
-                    }
-                }
+                SettingToggle(title: "Show on desktop", isOn: $showsDesktop)
+                    .disabled(!artworkMode)
             } header: {
                 PanePreview(height: 220) {
                     DesktopPreview(
@@ -180,48 +169,54 @@ struct DesktopPane: View {
                         active: active
                     )
                 }
+            } footer: {
+                if !artworkMode {
+                    HStack(spacing: 4) {
+                        Text("Needs artwork mode.")
+                        Button("Turn On") { service.setShowsMotionArtwork(true) }
+                            .buttonStyle(.link)
+                    }
+                    .font(.footnote)
+                }
             }
 
             Section("Cover") {
                 LabeledContent("Size") {
-                    HStack(spacing: 10) {
-                        // Continuous (no tick marks), kept to 5% steps.
-                        Slider(value: Binding(get: { coverScale }, set: { coverScale = ($0 * 20).rounded() / 20 }),
-                               in: HomeWidget.coverScaleRange)
-                            .frame(maxWidth: 220)
-                        Text(coverScale, format: .percent.precision(.fractionLength(0)))
-                            .monospacedDigit()
-                            .foregroundStyle(.secondary)
-                            .frame(width: 42, alignment: .trailing)
+                    // Continuous (no tick marks), kept to 5% steps.
+                    Slider(
+                        value: Binding(get: { coverScale }, set: { coverScale = ($0 * 20).rounded() / 20 }),
+                        in: HomeWidget.coverScaleRange
+                    ) {
+                        EmptyView()
+                    } minimumValueLabel: {
+                        Image(systemName: "square.fill").font(.system(size: 7))
+                    } maximumValueLabel: {
+                        Image(systemName: "square.fill").font(.system(size: 12))
                     }
+                    .foregroundStyle(.secondary)
+                    .frame(maxWidth: 240)
                 }
-                SettingToggle(
-                    title: "Always show song title",
-                    detail: "Otherwise it shows for a few seconds when the song changes, and while you hover.",
-                    isOn: $alwaysShowsTitle
-                )
+                SettingToggle(title: "Always show title", isOn: $alwaysShowsTitle)
             }
             .disabled(!active)
 
             Section("Player") {
-                SettingToggle(title: "Sticky player", detail: "A card with the cover, a scrub bar and controls.", isOn: $showsPlayer)
+                SettingToggle(title: "Show player", isOn: $showsPlayer)
                 SettingToggle(title: "Keep above windows", isOn: $playerFloats)
                     .disabled(!showsPlayer)
             }
             .disabled(!active)
 
             Section {
-                SettingToggle(title: "Edge highlight", detail: "A thin line of light around the cover and the player.", isOn: $showsGlass)
-                LabeledContent {
+                SettingToggle(title: "Edge highlight", isOn: $showsGlass)
+                LabeledContent("Positions") {
                     Button("Reset") { NotificationCenter.default.post(name: .inesResetWidgetSpots, object: nil) }
-                } label: {
-                    Text("Positions")
-                    Text("Cover in the middle, player at the right.")
                 }
             }
             .disabled(!active)
         }
         .formStyle(.grouped)
+        .animation(.smooth(duration: 0.25), value: artworkMode)
     }
 }
 
@@ -239,7 +234,7 @@ struct MenuBarPane: View {
             Section {
                 SettingToggle(
                     title: "Show song",
-                    detail: "Beside Inès’s icon while something plays; long titles glide along.",
+                    detail: nil,
                     isOn: $showsSong
                 )
                 SettingToggle(title: "Include artist", isOn: $showsArtist)
