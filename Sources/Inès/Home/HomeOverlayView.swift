@@ -99,8 +99,9 @@ struct HomePlayerView: View {
     }
 }
 
-/// A desktop widget settles into place as it comes into focus, and drags
-/// anywhere, springing to the nearest spot. Clicks on its controls stay theirs.
+/// A desktop widget settles into place as it comes into focus. (It drags
+/// anywhere, springing to the nearest spot: its window hands drags to the
+/// window server, see `HomeScreenPanel`.)
 private struct HomeWidgetChrome: ViewModifier {
     let shown: Bool
     let mover: HomeCoverMover?
@@ -109,11 +110,6 @@ private struct HomeWidgetChrome: ViewModifier {
         content
             .scaleEffect(shown ? 1 : 0.96)
             .contentShape(Rectangle())
-            .gesture(
-                DragGesture(minimumDistance: 3, coordinateSpace: .global)
-                    .onChanged { _ in if shown { mover?.dragChanged() } }
-                    .onEnded { _ in mover?.dragEnded() }
-            )
     }
 }
 
@@ -245,7 +241,12 @@ struct HomeCoverTile: View {
         }
         .frame(width: side, height: side)
         .clipShape(RoundedRectangle(cornerRadius: radius, style: .continuous))
-        .overlay { if showsGlass { HomeWidgetRim(cornerRadius: radius, lit: isHovered ? 1 : 0) } }
+        .overlay {
+            HomeWidgetRim(cornerRadius: radius, lit: isHovered ? 1 : 0)
+                .opacity(showsGlass ? 1 : 0)
+        }
+        .animation(.smooth(duration: 0.45), value: showsGlass)
+        .animation(alwaysShowsTitle ? Timing.titleIn : Timing.titleOut, value: alwaysShowsTitle)
         .animation(Timing.titleSwap, value: service.track?.id)
         .animation(InkModifier.animation, value: titleInk)
         .animation(isHovered ? Timing.hoverIn : Timing.hoverOut, value: isHovered)
