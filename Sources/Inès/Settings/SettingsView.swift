@@ -150,6 +150,9 @@ struct SettingsDetail: View {
     let discord: DiscordController
     let model: SettingsModel
 
+    /// The pane's form has scrolled up under the toolbar.
+    @State private var isScrolled = false
+
     var body: some View {
         Group {
             switch model.pane {
@@ -164,8 +167,38 @@ struct SettingsDetail: View {
         .id(model.pane)
         .transition(.opacity)
         .animation(.smooth(duration: 0.2), value: model.pane)
+        .onScrollGeometryChange(for: Bool.self) { geometry in
+            geometry.contentOffset.y + geometry.contentInsets.top > 1
+        } action: { _, scrolled in
+            isScrolled = scrolled
+        }
+        .onChange(of: model.pane) { isScrolled = false }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .overlay(alignment: .top) { ToolbarBlur(isVisible: isScrolled) }
         .onAppear { service.refreshAll() }
+    }
+}
+
+/// A clear blur under the toolbar, there once the form scrolls beneath it:
+/// full strength behind the toolbar, easing out just below it, so rows go
+/// soft as they slide under the pane's title. No tint, no material: the
+/// window stays as it is, only out of focus.
+private struct ToolbarBlur: View {
+    let isVisible: Bool
+
+    private let fade: CGFloat = 30
+
+    var body: some View {
+        GeometryReader { geo in
+            let top = geo.safeAreaInsets.top
+            let height = top + fade
+            VariableBlur(radius: 7, edge: .top, hold: top / height * 0.85)
+                .frame(width: geo.size.width, height: height)
+                .offset(y: -top)
+        }
+        .opacity(isVisible ? 1 : 0)
+        .animation(.smooth(duration: 0.3), value: isVisible)
+        .allowsHitTesting(false)
     }
 }
 
@@ -224,7 +257,10 @@ private struct SidebarRow: View {
     }
 }
 
-/// The pane's title, in the toolbar over the detail.
+/// The pane's title, in the toolbar over the detail. Drawn in a frame of
+/// fixed width, pinned to its leading edge: the toolbar item then never
+/// resizes as the title's length changes, so the tile stays put instead of
+/// sliding left and right while the new title fades in.
 struct PaneHeader: View {
     let model: SettingsModel
 
@@ -233,9 +269,10 @@ struct PaneHeader: View {
             PaneTile(pane: model.pane, size: 24)
             Text(model.pane.title)
                 .font(.system(size: 15, weight: .semibold))
-                .contentTransition(.opacity)
+                .contentTransition(.numericText())
         }
         .animation(.smooth(duration: 0.2), value: model.pane)
+        .frame(width: 240, alignment: .leading)
         .fixedSize()
         .padding(.leading, 6)
     }
@@ -271,6 +308,7 @@ struct SettingToggle: View {
             Text(title)
             if let detail {
                 Text(detail)
+                    .contentTransition(.numericText())
             }
         }
         .toggleStyle(.switch)
