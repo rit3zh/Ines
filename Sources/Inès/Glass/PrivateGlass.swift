@@ -22,8 +22,7 @@ nonisolated struct GlassMaterial: Equatable, Sendable {
     var variant: Int
     var subvariant: String?
 
-    static let avplayer = 6
-    static let bubbles = 11
+    static let regular = 0
     static let loupe = 20
 }
 
