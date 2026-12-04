@@ -51,18 +51,25 @@ extension SettingsKey {
     static let discordHidesButton = "discordHidesButton"
 }
 
-/// What the member list and the status read: "Listening to Spotify", or
-/// "Listening to Daft Punk".
+/// What the member list and the status read: "Listening to Spotify",
+/// "Listening to Daft Punk", or "Listening to Get Lucky".
 nonisolated enum DiscordListeningTo: String, CaseIterable, Identifiable, Sendable {
-    case service, artist
+    case service, artist, song
     var id: String { rawValue }
 
-    /// Discord's `status_display_type`: 0 shows the application's name, 1 the `state` line (the artist).
-    var statusDisplayType: Int { self == .service ? 0 : 1 }
+    /// Discord's `status_display_type`: 0 shows the application's name, 1
+    /// the `state` line (the artist), 2 the `details` line (the song).
+    var statusDisplayType: Int {
+        switch self {
+        case .service: 0
+        case .artist: 1
+        case .song: 2
+        }
+    }
 }
 
-/// The small circle at the corner of the cover.
+/// The small circle at the corner of the cover: the player's logo, or Inès's.
 nonisolated enum DiscordArtworkBadge: String, CaseIterable, Identifiable, Sendable {
-    case none, service
+    case none, service, ines
     var id: String { rawValue }
 }
