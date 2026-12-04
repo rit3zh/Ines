@@ -38,6 +38,8 @@ struct NowPlayingCard: View {
     /// 0: white type (the default); 1: dark ink, for a light artwork behind
     /// the glass (see `BackdropTone`). Changes fade.
     var inkDarkness: Double = 0
+    /// The ink as drawn: the dark-faced styles keep white type over anything.
+    private var ink: Double { style.keepsWhiteInk ? 0 : inkDarkness }
     /// The lock screen's lyrics button, in the first slot in place of repeat
     /// (as on the reference); nil keeps repeat.
     var lyrics: LyricsToggle? = nil
@@ -67,7 +69,7 @@ struct NowPlayingCard: View {
                 .padding(.top, 17.5)
 
             ScrubBar(track: track, accent: accent) { onControl(.seek($0)) }
-                .modifier(InkModifier(darkness: inkDarkness))
+                .modifier(InkModifier(darkness: ink))
                 .padding(.leading, 25)
                 .padding(.trailing, 25.5)
                 .padding(.top, 10)
@@ -75,20 +77,20 @@ struct NowPlayingCard: View {
                 .allowsHitTesting(track.duration > 0)
 
             controls
-                .modifier(InkModifier(darkness: inkDarkness))
+                .modifier(InkModifier(darkness: ink))
                 .padding(.top, 6)
                 .padding(.bottom, 16.9)
         }
         .frame(width: Self.width)
         .foregroundStyle(.white)
         .background {
-            GlassSurface(cornerRadius: Self.cornerRadius, style: style)
+            GlassSurface(cornerRadius: Self.cornerRadius, style: style, accent: accent)
         }
         .environment(\.colorScheme, .dark)
         .animation(.siri, value: track.id)
         .animation(.smooth(duration: 0.35), value: style)
         .animation(Self.modeAnimation, value: artworkIsWallpaper)
-        .animation(InkModifier.animation, value: inkDarkness)
+        .animation(InkModifier.animation, value: ink)
     }
 
     // MARK: Header
@@ -137,13 +139,13 @@ struct NowPlayingCard: View {
             .allowsHitTesting(!artworkIsWallpaper)
 
             titles
-                .modifier(InkModifier(darkness: inkDarkness))
+                .modifier(InkModifier(darkness: ink))
                 .padding(.leading, titleInsets.leading)
                 .padding(.trailing, titleInsets.trailing)
                 .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: artworkIsWallpaper ? .center : .leading)
                 .allowsHitTesting(false)
 
-            WaveBars(isPlaying: track.isPlaying, isLive: wavesLive, color: InkModifier.barColor(darkness: inkDarkness))
+            WaveBars(isPlaying: track.isPlaying, isLive: wavesLive, color: barColor)
                 .frame(width: Self.barsSize.width, height: Self.barsSize.height)
                 // Level with the title's line.
                 .padding(.top, artworkIsWallpaper ? 3 : 13)
@@ -157,6 +159,10 @@ struct NowPlayingCard: View {
         .pointerStyle(artworkIsWallpaper && onArtworkTap != nil ? .link : nil)
         .animation(.smooth(duration: 0.3), value: isExplicit)
         .animation(Self.modeAnimation, value: artworkIsWallpaper)
+    }
+
+    private var barColor: NSColor {
+        style.accentBars ? NSColor(accent).withAlphaComponent(0.85) : InkModifier.barColor(darkness: ink)
     }
 
     private var titles: some View {
