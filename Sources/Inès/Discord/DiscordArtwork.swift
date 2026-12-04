@@ -10,7 +10,9 @@
 //  come from Spotify's track ID or the iTunes search.
 //
 
+import AppKit
 import AVFoundation
+import CoreImage
 import Foundation
 import ImageIO
 import UniformTypeIdentifiers
@@ -38,7 +40,8 @@ nonisolated enum DiscordArtwork {
     @concurrent
     static func gif(of video: URL) async throws -> URL {
         let directory = try MotionVideoDownloader.cacheDirectory(folder)
-        let file = directory.appending(path: "\(MotionVideoDownloader.stableName(for: video.absoluteString)).gif")
+        // (The suffix names the encoding, so older, choppier GIFs aren't reused.)
+        let file = directory.appending(path: "\(MotionVideoDownloader.stableName(for: video.absoluteString))-\(format).gif")
         if FileManager.default.fileExists(atPath: file.path) { return file }
 
         // The lightest rung that's still sharper than the GIF.
@@ -56,14 +59,19 @@ nonisolated enum DiscordArtwork {
 
     /// Where Discord's pictures are cached.
     private static let folder = "DiscordArtwork"
-    /// Pixels square: sharp in the profile card's 120pt picture at 2x
-    /// without costing much (a 15 s loop comes to about 1.2 MB).
-    private static let side = 300
-    /// Frames a second; a long loop gets fewer, to keep the file small.
-    private static let framesPerSecond = 15.0
+    private static let format = "v2"
+    /// Pixels square: sharp in the profile card's ~120pt picture at 2x. A
+    /// 16 s loop at 30 fps comes to 4–9 MB (Discord takes it, and its proxy
+    /// keeps every frame and delay, resized or not).
+    private static let side = 240
+    /// As smooth as the cover itself (they're made at 30 fps), no more.
+    private static let maxFramesPerSecond = 30.0
     /// The longest stretch kept: most motion covers loop well within it.
     private static let longest = 16.0
 
+    /// Every frame of the video, in order (read straight through, not
+    /// sought one by one: a second or so for 480 frames), cut to a centred
+    /// square and scaled down, each held for as long as the video holds it.
     @concurrent
     private static func encode(_ movie: URL, to output: URL) async throws {
         let asset = AVURLAsset(url: movie)
@@ -71,47 +79,74 @@ nonisolated enum DiscordArtwork {
         guard duration.isFinite, duration > 0,
               let track = try await asset.loadTracks(withMediaType: .video).first
         else { throw CocoaError(.fileReadCorruptFile) }
-        let natural = try await track.load(.naturalSize)
-
+        let nominal = Double(try await track.load(.nominalFrameRate))
         let length = min(duration, longest)
-        let fps = duration > longest ? 12 : framesPerSecond
-        let count = max(1, Int(length * fps))
+        let fps = min(nominal > 0 ? nominal : maxFramesPerSecond, maxFramesPerSecond)
+        let step = 1 / fps
 
-        let generator = AVAssetImageGenerator(asset: asset)
-        generator.appliesPreferredTrackTransform = true
-        generator.requestedTimeToleranceBefore = .zero
-        generator.requestedTimeToleranceAfter = .zero
-        let scale = Double(side) / max(1, min(natural.width, natural.height))
-        generator.maximumSize = CGSize(width: (natural.width * scale).rounded(.up), height: (natural.height * scale).rounded(.up))
+        let reader = try AVAssetReader(asset: asset)
+        reader.timeRange = CMTimeRange(start: .zero, duration: CMTime(seconds: length, preferredTimescale: 600))
+        let frames = AVAssetReaderTrackOutput(track: track, outputSettings: [
+            kCVPixelBufferPixelFormatTypeKey as String: kCVPixelFormatType_32BGRA,
+        ])
+        frames.alwaysCopiesSampleData = false
+        reader.add(frames)
+        guard reader.startReading() else { throw reader.error ?? CocoaError(.fileReadUnknown) }
+        defer { reader.cancelReading() }
 
-        guard let destination = CGImageDestinationCreateWithURL(output as CFURL, UTType.gif.identifier as CFString, count, nil) else {
+        let capacity = Int((length * fps).rounded(.up)) + 1
+        guard let destination = CGImageDestinationCreateWithURL(output as CFURL, UTType.gif.identifier as CFString, capacity, nil) else {
             throw CocoaError(.fileWriteUnknown)
         }
         CGImageDestinationSetProperties(destination, [
             kCGImagePropertyGIFDictionary: [kCGImagePropertyGIFLoopCount: 0],
         ] as CFDictionary)
-        let frameProperties = [
-            kCGImagePropertyGIFDictionary: [
-                kCGImagePropertyGIFDelayTime: 1 / fps,
-                kCGImagePropertyGIFUnclampedDelayTime: 1 / fps,
-            ],
-        ] as CFDictionary
 
-        let times = (0..<count).map { CMTime(seconds: Double($0) / fps, preferredTimescale: 600) }
+        // GIF delays are whole hundredths of a second: each frame's is
+        // rounded on the video's own timeline (3, 4, 3, 3, 4… at 30 fps), so
+        // the loop keeps the video's rhythm rather than drifting.
         var added = 0
-        for await result in generator.images(for: times) {
-            try Task.checkCancellation()
-            guard let image = try? result.image else { continue }
-            // Centre square (the cover rendition already is one).
-            let s = min(image.width, image.height)
-            let square = image.cropping(to: CGRect(x: (image.width - s) / 2, y: (image.height - s) / 2, width: s, height: s)) ?? image
-            CGImageDestinationAddImage(destination, square, frameProperties)
+        func add(_ image: CGImage, from start: Double, to end: Double) {
+            let hundredths = max(2, Int((end * 100).rounded()) - Int((start * 100).rounded()))
+            let delay = Double(hundredths) / 100
+            CGImageDestinationAddImage(destination, image, [
+                kCGImagePropertyGIFDictionary: [
+                    kCGImagePropertyGIFDelayTime: delay,
+                    kCGImagePropertyGIFUnclampedDelayTime: delay,
+                ],
+            ] as CFDictionary)
             added += 1
         }
+
+        let context = CIContext(options: [.cacheIntermediates: false])
+        let sRGB = CGColorSpace(name: CGColorSpace.sRGB)!
+        var held: (image: CGImage, time: Double)?
+        var next = 0.0
+        while added < capacity - 1, let sample = frames.copyNextSampleBuffer() {
+            try Task.checkCancellation()
+            let time = CMSampleBufferGetPresentationTimeStamp(sample).seconds
+            // Faster than 30 fps: skip frames to keep to it.
+            guard time + 0.002 >= next, let pixels = CMSampleBufferGetImageBuffer(sample) else { continue }
+            while next <= time + 0.002 { next += step }
+
+            var image = CIImage(cvPixelBuffer: pixels)
+            let s = min(image.extent.width, image.extent.height)
+            let square = CGRect(x: image.extent.midX - s / 2, y: image.extent.midY - s / 2, width: s, height: s)
+            image = image.cropped(to: square)
+                .transformed(by: CGAffineTransform(translationX: -square.minX, y: -square.minY))
+                .applyingFilter("CILanczosScaleTransform", parameters: [
+                    kCIInputScaleKey: CGFloat(side) / s, kCIInputAspectRatioKey: 1,
+                ])
+            guard let frame = context.createCGImage(image, from: CGRect(x: 0, y: 0, width: side, height: side), format: .RGBA8, colorSpace: sRGB) else { continue }
+
+            if let held { add(held.image, from: held.time, to: time) }
+            held = (frame, time)
+        }
+        if let held { add(held.image, from: held.time, to: max(length, held.time + step)) }
         guard added > 0, CGImageDestinationFinalize(destination) else { throw CocoaError(.fileWriteUnknown) }
     }
 
-    /// Keeps the most recent GIFs and videos, a few MB in all.
+    /// Keeps the most recent GIFs (up to ~9 MB each) and videos.
     private static func prune(_ directory: URL, keeping current: URL) {
         let fileManager = FileManager.default
         guard let files = try? fileManager.contentsOfDirectory(at: directory, includingPropertiesForKeys: [.contentModificationDateKey]) else { return }
@@ -120,7 +155,7 @@ nonisolated enum DiscordArtwork {
                 .filter { $0.pathExtension == ext && $0 != current }
                 .map { ($0, (try? $0.resourceValues(forKeys: [.contentModificationDateKey]))?.contentModificationDate ?? .distantPast) }
                 .sorted { $0.1 > $1.1 }
-                .dropFirst(24)
+                .dropFirst(ext == "gif" ? 10 : 24)
             for (file, _) in old { try? fileManager.removeItem(at: file) }
         }
     }
@@ -158,15 +193,33 @@ nonisolated enum DiscordArtwork {
         return (pick?["trackViewUrl"] as? String).flatMap(URL.init(string:))
     }
 
-    /// A Discord application's icon (its public RPC details), for the badge.
-    static func applicationIcon(id: String) async -> URL? {
-        guard let url = URL(string: "https://discord.com/api/v10/applications/\(id)/rpc"),
-              let (data, response) = try? await URLSession.shared.data(from: url),
-              (response as? HTTPURLResponse)?.statusCode == 200,
-              let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
-              let icon = json["icon"] as? String
-        else { return nil }
-        return URL(string: "https://cdn.discordapp.com/app-icons/\(id)/\(icon).png?size=128")
+    // MARK: - Badge
+
+    /// A logo for the badge (Discord draws it in a small circle) as a PNG
+    /// on disk, made once: the app icon without the margin macOS icons keep
+    /// around their shape, so it fills the circle.
+    static func logo(_ name: String, image: NSImage?) throws -> URL {
+        let directory = try MotionVideoDownloader.cacheDirectory(folder)
+        let file = directory.appending(path: "logo-\(name)-v1.png")
+        if FileManager.default.fileExists(atPath: file.path) { return file }
+        guard let image else { throw CocoaError(.fileNoSuchFile) }
+
+        let pixels = 256
+        guard let bitmap = NSBitmapImageRep(
+            bitmapDataPlanes: nil, pixelsWide: pixels, pixelsHigh: pixels, bitsPerSample: 8, samplesPerPixel: 4,
+            hasAlpha: true, isPlanar: false, colorSpaceName: .deviceRGB, bytesPerRow: 0, bitsPerPixel: 0
+        ) else { throw CocoaError(.fileWriteUnknown) }
+        NSGraphicsContext.saveGraphicsState()
+        NSGraphicsContext.current = NSGraphicsContext(bitmapImageRep: bitmap)
+        NSGraphicsContext.current?.imageInterpolation = .high
+        // macOS icons sit in the middle 824 of 1024 points.
+        let full = CGFloat(pixels) * 1024 / 824
+        let inset = (full - CGFloat(pixels)) / 2
+        image.draw(in: NSRect(x: -inset, y: -inset, width: full, height: full))
+        NSGraphicsContext.restoreGraphicsState()
+        guard let png = bitmap.representation(using: .png, properties: [:]) else { throw CocoaError(.fileWriteUnknown) }
+        try png.write(to: file, options: .atomic)
+        return file
     }
 }
 
@@ -186,6 +239,10 @@ nonisolated enum DiscordArtworkHost {
         case unauthorized
     }
 
+    /// What the host is told the file is: a GIF ("artwork.gif") or a PNG ("logo.png").
+    private static func uploadName(_ file: URL) -> String { file.pathExtension == "png" ? "logo.png" : "artwork.gif" }
+    private static func mimeType(_ file: URL) -> String { file.pathExtension == "png" ? "image/png" : "image/gif" }
+
     // MARK: Discord
 
     private static let discordAPI = "https://discord.com/api/v10/applications"
@@ -199,7 +256,7 @@ nonisolated enum DiscordArtworkHost {
 
         let boundary = "ines-\(UUID().uuidString)"
         var body = Data()
-        body.append(Data("--\(boundary)\r\nContent-Disposition: form-data; name=\"file\"; filename=\"artwork.gif\"\r\nContent-Type: image/gif\r\n\r\n".utf8))
+        body.append(Data("--\(boundary)\r\nContent-Disposition: form-data; name=\"file\"; filename=\"\(uploadName(file))\"\r\nContent-Type: \(mimeType(file))\r\n\r\n".utf8))
         body.append(try Data(contentsOf: file))
         body.append(Data("\r\n--\(boundary)--\r\n".utf8))
 
@@ -282,7 +339,7 @@ nonisolated enum DiscordArtworkHost {
         }
         field("reqtype", "fileupload")
         field("time", retention)
-        body.append(Data("--\(boundary)\r\nContent-Disposition: form-data; name=\"fileToUpload\"; filename=\"artwork.gif\"\r\nContent-Type: image/gif\r\n\r\n".utf8))
+        body.append(Data("--\(boundary)\r\nContent-Disposition: form-data; name=\"fileToUpload\"; filename=\"\(uploadName(file))\"\r\nContent-Type: \(mimeType(file))\r\n\r\n".utf8))
         body.append(try Data(contentsOf: file))
         body.append(Data("\r\n--\(boundary)--\r\n".utf8))
 
