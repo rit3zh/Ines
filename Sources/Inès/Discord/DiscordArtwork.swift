@@ -172,14 +172,80 @@ nonisolated enum DiscordArtwork {
 
 // MARK: - Hosting
 
-/// Where the GIF goes for Discord to fetch: Litterbox, catbox.moe's
-/// temporary host. Anonymous (only the GIF is sent) and gone after a day.
-/// Each GIF is put up once and its link reused until near expiry.
+/// Where the GIF goes for Discord to fetch. Signed in to Discord
+/// (`DiscordAuth`), it goes to Discord itself: an ephemeral attachment of
+/// the Inès application on Discord's CDN, so the profile shows it the
+/// moment it's set. Otherwise Litterbox, catbox.moe's temporary host:
+/// anonymous (only the GIF is sent) and gone after a day. Each GIF is put
+/// up once per host and its link reused until near expiry.
 nonisolated enum DiscordArtworkHost {
     nonisolated enum UploadError: Error {
         case status(Int)
         case unexpectedReply(String)
+        /// Discord turned the token down.
+        case unauthorized
     }
+
+    // MARK: Discord
+
+    private static let discordAPI = "https://discord.com/api/v10/applications"
+
+    /// A link Discord can show for `file`, uploading it as an attachment of
+    /// `application` with the signed-in user's `token`.
+    @concurrent
+    static func discordURL(for file: URL, application: String, token: String) async throws -> URL {
+        let key = "discord-external|\(file.lastPathComponent)"
+        if let known = loadUploads()[key], known.isFresh { return known.url }
+
+        let boundary = "ines-\(UUID().uuidString)"
+        var body = Data()
+        body.append(Data("--\(boundary)\r\nContent-Disposition: form-data; name=\"file\"; filename=\"artwork.gif\"\r\nContent-Type: image/gif\r\n\r\n".utf8))
+        body.append(try Data(contentsOf: file))
+        body.append(Data("\r\n--\(boundary)--\r\n".utf8))
+
+        var request = URLRequest(url: URL(string: "\(discordAPI)/\(application)/attachment")!, timeoutInterval: 60)
+        request.httpMethod = "POST"
+        request.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
+        request.setValue("multipart/form-data; boundary=\(boundary)", forHTTPHeaderField: "Content-Type")
+        let (data, response) = try await URLSession.shared.upload(for: request, from: body)
+        let status = (response as? HTTPURLResponse)?.statusCode ?? 0
+        guard status != 401 else { throw UploadError.unauthorized }
+        guard status == 200 || status == 201 else {
+            NSLog("Inès: Discord attachment upload \(status): \(String(decoding: data.prefix(300), as: UTF8.self))")
+            throw UploadError.status(status)
+        }
+        struct Reply: Decodable {
+            struct Attachment: Decodable { var url: URL }
+            var attachment: Attachment
+        }
+        guard let attachment = try? JSONDecoder().decode(Reply.self, from: data).attachment else {
+            throw UploadError.unexpectedReply(String(decoding: data.prefix(120), as: UTF8.self))
+        }
+        let uploaded = attachment.url
+
+        // Signed CDN links say when they run out (`ex`, hex seconds).
+        let expires = URLComponents(url: uploaded, resolvingAgainstBaseURL: false)?
+            .queryItems?.first { $0.name == "ex" }?.value
+            .flatMap { UInt64($0, radix: 16) }
+            .map { Date(timeIntervalSince1970: TimeInterval($0)) }
+            ?? .now.addingTimeInterval(3 * 3600)
+
+        // Given its own CDN's link, Discord rewrites it to a media-proxy path
+        // without the signature (`ex`, `is`, `hm`), which the proxy refuses,
+        // so the profile shows a "?"; an `mp:` path of our own it drops. With
+        // the port spelled out the link reads as an outside one: Discord
+        // proxies it as `mp:external/…`, signature and all, and it plays.
+        var components = URLComponents(url: uploaded, resolvingAgainstBaseURL: false)
+        components?.port = 443
+        let url = components?.url ?? uploaded
+
+        var uploads = loadUploads().filter { $0.value.isFresh }
+        uploads[key] = Upload(url: url, date: .now, expires: expires)
+        saveUploads(uploads)
+        return url
+    }
+
+    // MARK: Litterbox
 
     private static let endpoint = URL(string: "https://litterbox.catbox.moe/resources/internals/api.php")!
     /// How long the host keeps it…
@@ -191,6 +257,13 @@ nonisolated enum DiscordArtworkHost {
     private nonisolated struct Upload: Codable {
         var url: URL
         var date: Date
+        /// When the host drops it (Discord's links say); else `reuseFor` after `date`.
+        var expires: Date?
+
+        var isFresh: Bool {
+            if let expires { return expires.timeIntervalSinceNow > 1800 }
+            return Date.now.timeIntervalSince(date) < reuseFor
+        }
     }
 
     /// A public link to `file`, putting it up if there's no fresh one.
@@ -198,7 +271,7 @@ nonisolated enum DiscordArtworkHost {
     static func publicURL(for file: URL) async throws -> URL {
         let key = file.lastPathComponent
         var uploads = loadUploads()
-        if let known = uploads[key], Date.now.timeIntervalSince(known.date) < reuseFor {
+        if let known = uploads[key], known.isFresh {
             return known.url
         }
 
@@ -225,7 +298,7 @@ nonisolated enum DiscordArtworkHost {
             throw UploadError.unexpectedReply(String(reply.prefix(120)))
         }
 
-        uploads = loadUploads().filter { Date.now.timeIntervalSince($0.value.date) < reuseFor }
+        uploads = loadUploads().filter { $0.value.isFresh }
         uploads[key] = Upload(url: url, date: .now)
         saveUploads(uploads)
         return url
