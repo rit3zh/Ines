@@ -238,6 +238,7 @@ struct LockClock: View {
             TimelineView(.everyMinute) { context in
                 ZStack {
                     Text(context.date, format: .dateTime.weekday(.abbreviated).month(.abbreviated).day())
+                        .contentTransition(.numericText(value: context.date.timeIntervalSinceReferenceDate))
                         .font(.system(size: h * 0.032, weight: .semibold, design: .rounded))
                         .position(x: w / 2, y: h * 0.099)
 
