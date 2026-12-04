@@ -132,7 +132,11 @@ struct StickyPlayerView: View {
         }
         .frame(width: w, height: size.height)
         .clipShape(shape)
-        .overlay { if showsGlass { HomeWidgetRim(cornerRadius: radius, lit: isHovered ? 1 : 0, veil: false) } }
+        .overlay {
+            HomeWidgetRim(cornerRadius: radius, lit: isHovered ? 1 : 0, veil: false)
+                .opacity(showsGlass ? 1 : 0)
+        }
+        .animation(.smooth(duration: 0.45), value: showsGlass)
         .environment(\.colorScheme, .dark)
         .animation(.siri, value: track.id)
         .animation(.smooth(duration: 0.7), value: palette)
