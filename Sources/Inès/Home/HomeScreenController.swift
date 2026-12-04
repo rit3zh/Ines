@@ -59,12 +59,17 @@ final class HomeScreenController {
             playerMover.partner = coverMover
             model.mover = coverMover
             model.playerMover = playerMover
-        }
+            (coverPanel as? HomeScreenPanel)?.mover = coverMover
+            (playerPanel as? HomeScreenPanel)?.mover = playerMover
 
-        /// Where the widgets' shadows go, over the gradient.
-        func attach(shadow: HomeShadowView) {
-            coverMover.shadow = shadow
-            playerMover.shadow = shadow
+            // Each widget's shadow hangs under it in a child window, which
+            // the window server moves with it (see `HomeShadow`).
+            let coverShadow = HomeShadow(widget: .cover, model: model)
+            coverShadow.attach(to: coverPanel)
+            coverMover.shadow = coverShadow
+            let playerShadow = HomeShadow(widget: .player, model: model)
+            playerShadow.attach(to: playerPanel)
+            playerMover.shadow = playerShadow
         }
 
         /// The cover rests just above the desktop icons; the player too, or
@@ -345,17 +350,7 @@ final class HomeScreenController {
         panel.ignoresMouseEvents = true
         let host = NSHostingView(rootView: HomeOverlayView(service: service, wallpaper: wallpaper, model: model))
         host.sizingOptions = []
-        // The widgets' shadows, as layers over the gradient: they move every
-        // frame of a drag without re-rendering it (see `HomeShadowView`).
-        let shadow = HomeShadowView(model: model)
-        let content = NSView(frame: CGRect(origin: .zero, size: frame.size))
-        content.wantsLayer = true
-        for view in [host, shadow] as [NSView] {
-            view.frame = content.bounds
-            view.autoresizingMask = [.width, .height]
-            content.addSubview(view)
-        }
-        panel.contentView = content
+        panel.contentView = host
 
         let coverPanel = Self.makeWidgetPanel(
             frame: HomeWidget.cover.centeredRect(on: frame.size),
@@ -373,7 +368,6 @@ final class HomeScreenController {
         }
 
         let surface = Surface(panel: panel, coverPanel: coverPanel, playerPanel: playerPanel, model: model)
-        surface.attach(shadow: shadow)
         surface.applyLevels()
         surface.place(on: screen)
         for window in [panel, playerPanel] {
@@ -481,9 +475,63 @@ final class HomeOverlayModel {
 /// so the desktop beneath (icons, clicks, drags) works as if it weren't
 /// there; the widgets' windows take clicks on their controls without
 /// activating Inès.
+///
+/// A widget's window hands a drag to the window server (`performDrag`),
+/// which moves it under the pointer at the display's full rate, untouched
+/// by whatever the main thread is doing; `HomeCoverMover` picks it up again
+/// when it's let go. A press that doesn't travel stays a click.
 private final class HomeScreenPanel: NSPanel {
     override var canBecomeKey: Bool { false }
     override var canBecomeMain: Bool { false }
+
+    /// Set on the widgets' windows: they can be dragged.
+    weak var mover: HomeCoverMover?
+    private var press: NSEvent?
+    private var isDragging = false
+
+    /// How far the pointer travels before a press becomes a drag.
+    private static let dragThreshold: CGFloat = 3
+
+    override func sendEvent(_ event: NSEvent) {
+        guard let mover else { return super.sendEvent(event) }
+        switch event.type {
+        case .leftMouseDown:
+            press = event
+            isDragging = false
+        case .leftMouseDragged:
+            if isDragging { return }
+            if let press, mover.canDrag,
+               hypot(event.locationInWindow.x - press.locationInWindow.x,
+                     event.locationInWindow.y - press.locationInWindow.y) >= Self.dragThreshold {
+                isDragging = true
+                cancelPress(event)
+                mover.dragBegan()
+                performDrag(with: press)
+                return
+            }
+        case .leftMouseUp:
+            press = nil
+            if isDragging {
+                isDragging = false
+                mover.dragEnded()
+                return
+            }
+        default:
+            break
+        }
+        super.sendEvent(event)
+    }
+
+    /// Ends SwiftUI's press far from every control, so the button under the
+    /// pointer is cancelled rather than clicked when the drag lets go.
+    private func cancelPress(_ event: NSEvent) {
+        guard let up = NSEvent.mouseEvent(
+            with: .leftMouseUp, location: NSPoint(x: -10_000, y: -10_000), modifierFlags: [],
+            timestamp: event.timestamp, windowNumber: windowNumber, context: nil,
+            eventNumber: 0, clickCount: 1, pressure: 0
+        ) else { return }
+        super.sendEvent(up)
+    }
 }
 
 /// A widget's window content. Reports the pointer coming and going whether
