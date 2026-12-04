@@ -197,6 +197,22 @@ final class NowPlayingService {
         )
     }
 
+    /// Seeking in the player itself announces nothing: reads the playing
+    /// player again and takes its position if it jumped (or it paused).
+    /// Quiet otherwise, so the song isn't republished every few seconds.
+    func resyncPosition() async {
+        guard let current = track, current.isPlaying, current.source.isRunning,
+              let fresh = try? await PlayerScripts.fetch(current.source),
+              fresh.id == current.id, track?.id == current.id
+        else { return }
+        let now = Date.now
+        guard abs(fresh.elapsed(at: now) - current.elapsed(at: now)) > 1.5 || fresh.isPlaying != current.isPlaying else { return }
+        var updated = fresh
+        updated.isFavorite = states[current.source]?.isFavorite ?? current.isFavorite
+        states[current.source] = updated
+        recompute()
+    }
+
     // MARK: - Private
 
     private func playerDidChange(_ source: PlayerSource, reportedState: String?) {
