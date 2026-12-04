@@ -159,7 +159,7 @@ struct DesktopPane: View {
                 SettingToggle(title: "Show on desktop", isOn: $showsDesktop)
                     .disabled(!artworkMode)
             } header: {
-                PanePreview(height: 220) {
+                PanePreview(height: 230) {
                     DesktopPreview(
                         service: service,
                         coverScale: coverScale,
@@ -195,6 +195,13 @@ struct DesktopPane: View {
                     }
                     .foregroundStyle(.secondary)
                     .frame(maxWidth: 240)
+
+                    Text(coverScale, format: .percent.precision(.fractionLength(0)))
+                        .font(.callout.monospacedDigit())
+                        .foregroundStyle(.secondary)
+                        .frame(width: 40, alignment: .trailing)
+                        .contentTransition(.numericText(value: coverScale))
+                        .animation(.snappy(duration: 0.25), value: coverScale)
                 }
                 SettingToggle(title: "Always show title", isOn: $alwaysShowsTitle)
             }
