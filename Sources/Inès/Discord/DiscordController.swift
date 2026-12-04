@@ -56,6 +56,8 @@ final class DiscordController {
     private(set) var previewGIF: URL?
     /// What Discord is showing now (nil: nothing).
     private(set) var shown: DiscordPresence?
+    /// Signed in to Discord, the animated cover goes up on Discord's CDN.
+    let auth = DiscordAuth()
 
     @ObservationIgnored private let service: NowPlayingService
     @ObservationIgnored private var ipc: DiscordIPC?
@@ -83,6 +85,15 @@ final class DiscordController {
 
     init(service: NowPlayingService) {
         self.service = service
+        auth.onChange = { [weak self] in self?.uploadRouteChanged() }
+    }
+
+    /// Signed in or out: links made the other way may not serve, and past
+    /// failures say nothing about the new route. Try again at once.
+    private func uploadRouteChanged() {
+        gifLinks.removeAll()
+        gifFailures.removeAll()
+        refresh()
     }
 
     func start() {
@@ -119,6 +130,7 @@ final class DiscordController {
     }
 
     func disconnect() {
+        if auth.isSignedIn { auth.signOut() }
         isEnabled = false
         UserDefaults.standard.set(false, forKey: SettingsKey.discordEnabled)
         tearDown()
@@ -391,13 +403,27 @@ final class DiscordController {
             artworkPhase = .preparing
             lookUp("upload|\(album)") {
                 do {
-                    self.gifLinks[album] = try await DiscordArtworkHost.publicURL(for: file)
+                    self.gifLinks[album] = try await self.upload(file)
                     self.gifFailures[album] = nil
                 } catch {
                     NSLog("Inès: couldn't put up the Discord animated cover: \(error)")
                     self.gifFailures[album] = .now
                 }
             }
+        }
+    }
+
+    /// Puts the GIF up: on Discord's own CDN when signed in (a refused token
+    /// gets one refresh), else on the temporary host.
+    private func upload(_ file: URL) async throws -> URL {
+        guard let app = DiscordApplication.ines.id, let token = await auth.accessToken() else {
+            return try await DiscordArtworkHost.publicURL(for: file)
+        }
+        do {
+            return try await DiscordArtworkHost.discordURL(for: file, application: app, token: token)
+        } catch DiscordArtworkHost.UploadError.unauthorized {
+            guard let fresh = await auth.tokenRejected() else { return try await DiscordArtworkHost.publicURL(for: file) }
+            return try await DiscordArtworkHost.discordURL(for: file, application: app, token: fresh)
         }
     }
 
