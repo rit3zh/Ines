@@ -73,11 +73,17 @@ final class DiscordController {
     // What's been looked up, by album / track / application.
     @ObservationIgnored private var stills: [String: URL] = [:]
     @ObservationIgnored private var gifFiles: [String: URL] = [:]
-    @ObservationIgnored private var gifLinks: [String: URL] = [:]
+    /// Uploaded links (the GIFs, the badge logos), by "gif|album" or
+    /// "logo|name", with when they went up: Discord's expire after a day.
+    @ObservationIgnored private var hosted: [String: (url: URL, at: Date)] = [:]
     @ObservationIgnored private var noMotion: Set<String> = []
     @ObservationIgnored private var gifFailures: [String: Date] = [:]
     @ObservationIgnored private var links: [String: URL] = [:]
-    @ObservationIgnored private var icons: [String: URL] = [:]
+    @ObservationIgnored private var logoFailures: [String: Date] = [:]
+    @ObservationIgnored private var positionTask: Task<Void, Never>?
+    /// The song last pushed for, and when it started: a new song waits a
+    /// moment for its cover rather than showing a blank one.
+    @ObservationIgnored private var songSeen: (id: String, at: Date)?
     @ObservationIgnored private var visuals: [String: AlbumVisuals?] = [:]
     @ObservationIgnored private var lookups: [String: Task<Void, Never>] = [:]
 
@@ -91,7 +97,8 @@ final class DiscordController {
     /// Signed in or out: links made the other way may not serve, and past
     /// failures say nothing about the new route. Try again at once.
     private func uploadRouteChanged() {
-        gifLinks.removeAll()
+        hosted.removeAll()
+        logoFailures.removeAll()
         gifFailures.removeAll()
         refresh()
     }
@@ -118,6 +125,20 @@ final class DiscordController {
         })
 
         if isEnabled { update() }
+        followPosition()
+    }
+
+    /// Seeking in Spotify or Music announces nothing, so while the profile
+    /// shows a song its position is read again every few seconds; a jump
+    /// moves Discord's progress bar (small drifts don't, see `isSame`).
+    private func followPosition() {
+        positionTask = Task { [weak self] in
+            while !Task.isCancelled {
+                try? await Task.sleep(for: .seconds(3))
+                guard let self, self.isEnabled, self.status == .connected, self.shown != nil else { continue }
+                await self.service.resyncPosition()
+            }
+        }
     }
 
     // MARK: - Connect / Disconnect
@@ -220,7 +241,21 @@ final class DiscordController {
         } else {
             artworkPhase = .still
         }
-        push(playing.map(presence(for:)))
+        let presence = playing.map(presence(for:))
+
+        // A new song shows with its cover: wait (briefly) for the still
+        // rather than send a picture-less presence and then another.
+        if let playing, songSeen?.id != playing.id { songSeen = (playing.id, .now) }
+        if let presence, presence.image == nil, let seen = songSeen, Date.now.timeIntervalSince(seen.at) < 2.5 {
+            pushTask?.cancel()
+            pushTask = Task {
+                try? await Task.sleep(for: .milliseconds(300))
+                guard !Task.isCancelled else { return }
+                update()
+            }
+            return
+        }
+        push(presence)
     }
 
     // MARK: - Connection
@@ -311,8 +346,7 @@ final class DiscordController {
         let album = NowPlayingService.albumKey(for: track)
         let now = Date.now
         let start = now.addingTimeInterval(-track.elapsed(at: now))
-        let gif = wantsAnimation ? gifLinks[album] : nil
-        let app = DiscordApplication.forSource(track.source)
+        let gif = wantsAnimation ? link("gif|\(album)") : nil
 
         return DiscordPresence(
             title: track.displayTitle(clean: cleanTitles),
@@ -321,13 +355,36 @@ final class DiscordController {
             listeningTo: listeningTo,
             start: track.duration > 0 ? start : nil,
             end: track.duration > 0 ? start.addingTimeInterval(track.duration) : nil,
-            image: gif ?? stills[album],
-            badge: badge == .service ? app.id.flatMap { icons[$0] } : nil,
-            badgeText: track.source.displayName,
+            // The still meanwhile: Spotify's own cover link needs no lookup.
+            image: gif ?? stills[album] ?? Self.spotifyCover(track),
+            badge: logoName(for: track).flatMap { link("logo|\($0)") },
+            badgeText: badge == .ines ? "Inès" : track.source.displayName,
             button: hidesButton ? nil : links[track.id].map {
                 DiscordPresence.Button(label: track.source == .spotify ? "Open in Spotify" : "Open in Apple Music", url: $0)
             }
         )
+    }
+
+    private static func spotifyCover(_ track: NowPlaying) -> URL? {
+        guard track.source == .spotify, let url = track.artworkURL, url.scheme == "https" else { return nil }
+        return url
+    }
+
+    /// The badge's logo: the player's, Inès's, or none.
+    private func logoName(for track: NowPlaying) -> String? {
+        switch badge {
+        case .none: nil
+        case .service: track.source.rawValue
+        case .ines: "ines"
+        }
+    }
+
+    /// An uploaded link, while it's good: Discord's run out after a day, so
+    /// after half that it's put up again (the upload ledger hands back the
+    /// same link while it has hours left).
+    private func link(_ key: String) -> URL? {
+        guard let entry = hosted[key], Date.now.timeIntervalSince(entry.at) < 12 * 3600 else { return nil }
+        return entry.url
     }
 
     /// Sends the presence if it changed, no faster than Discord allows
@@ -371,10 +428,12 @@ final class DiscordController {
     /// Looks up what the presence points at for `track`, pushing again as
     /// each piece lands. Each is looked up once.
     private func resolveAssets(for track: NowPlaying) {
-        guard let albumVisuals = resolveLocal(track) else { return }
         let album = NowPlayingService.albumKey(for: track)
+        let albumVisuals = resolveLocal(track)
 
-        if stills[album] == nil {
+        // The still, first and fast: Spotify's link is at hand; Music's
+        // waits for the album's visuals (or the iTunes search).
+        if stills[album] == nil, Self.spotifyCover(track) == nil, let albumVisuals {
             lookUp("still|\(album)") {
                 if let url = await DiscordArtwork.stillURL(for: track, visuals: albumVisuals.visuals) {
                     self.stills[album] = url
@@ -386,15 +445,23 @@ final class DiscordController {
                 if let url = await DiscordArtwork.trackLink(for: track) { self.links[track.id] = url }
             }
         }
-        if badge == .service, let id = DiscordApplication.forSource(track.source).id, icons[id] == nil {
-            lookUp("icon|\(id)") {
-                if let url = await DiscordArtwork.applicationIcon(id: id) { self.icons[id] = url }
+        if let name = logoName(for: track), link("logo|\(name)") == nil,
+           Date.now.timeIntervalSince(logoFailures[name] ?? .distantPast) > 600 {
+            let source = track.source
+            lookUp("logo|\(name)") {
+                do {
+                    let file = try DiscordArtwork.logo(name, image: name == "ines" ? NSApp.applicationIconImage : Self.appIcon(source))
+                    self.hosted["logo|\(name)"] = (try await self.upload(file), .now)
+                } catch {
+                    NSLog("Inès: couldn't put up the Discord badge: \(error)")
+                    self.logoFailures[name] = .now
+                }
             }
         }
 
         // The GIF, put up for Discord to fetch.
-        guard wantsAnimation, let file = gifFiles[album] else { return }
-        if gifLinks[album] != nil {
+        guard albumVisuals != nil, wantsAnimation, let file = gifFiles[album] else { return }
+        if link("gif|\(album)") != nil {
             artworkPhase = .animated
         } else if let failed = gifFailures[album], Date.now.timeIntervalSince(failed) < 600 {
             // After a failure, try again only after a while.
@@ -403,7 +470,7 @@ final class DiscordController {
             artworkPhase = .preparing
             lookUp("upload|\(album)") {
                 do {
-                    self.gifLinks[album] = try await self.upload(file)
+                    self.hosted["gif|\(album)"] = (try await self.upload(file), .now)
                     self.gifFailures[album] = nil
                 } catch {
                     NSLog("Inès: couldn't put up the Discord animated cover: \(error)")
@@ -411,6 +478,11 @@ final class DiscordController {
                 }
             }
         }
+    }
+
+    private static func appIcon(_ source: PlayerSource) -> NSImage? {
+        NSWorkspace.shared.urlForApplication(withBundleIdentifier: source.bundleIdentifier)
+            .map { NSWorkspace.shared.icon(forFile: $0.path) }
     }
 
     /// Puts the GIF up: on Discord's own CDN when signed in (a refused token
@@ -458,7 +530,7 @@ final class DiscordController {
             return local
         }
         if gifFiles[album] != nil {
-            artworkPhase = gifLinks[album] != nil ? .animated : .ready
+            artworkPhase = link("gif|\(album)") != nil ? .animated : .ready
             return local
         }
         if let failed = gifFailures[album], Date.now.timeIntervalSince(failed) < 600 {
