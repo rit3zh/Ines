@@ -99,9 +99,22 @@ if [[ ! -x $venv/bin/dmgbuild ]]; then
 	/usr/bin/python3 -m venv "$venv"
 	"$venv/bin/pip" install -q --disable-pip-version-check "dmgbuild==1.6.5"
 fi
+stage="$out/stage/${app:t}"
+mkdir -p "${stage:h}"
+ditto "$app" "$stage"
+xattr -cr "$stage"
 "$venv/bin/dmgbuild" -s "$here/dmg-settings.py" \
-	-D app="$app" -D background="$here/background.tiff" \
+	-D app="$stage" -D background="$here/background.tiff" \
 	"Inès" "$dmg" > "$out/dmg.log" 2>&1 || { tail -20 "$out/dmg.log"; fail "dmgbuild failed."; }
+
+# Check the app as users will get it. Shells launched from a downloaded app (an editor, an
+# agent) tag every file they write with com.apple.provenance, which breaks a strict check.
+mnt=$(mktemp -d)
+hdiutil attach -quiet -nobrowse -readonly -mountpoint "$mnt" "$dmg"
+dmg_ok=true
+codesign --verify --deep --strict "$mnt"/*.app 2>/dev/null || dmg_ok=false
+hdiutil detach -quiet "$mnt"
+$dmg_ok || fail "The app in the DMG fails a strict signature check (stray file attributes). Run this script from Terminal.app."
 
 if $notarize; then
 	step "Notarizing (a few minutes)"
