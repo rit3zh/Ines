@@ -371,23 +371,34 @@ final class LockScreenController {
 
     // MARK: - The wallpaper copy under the card
 
-    /// Re-reads the wallpaper whenever the card moves.
+    /// Re-reads the wallpaper whenever the card's resting place moves (not
+    /// when artwork mode moves the card: the copy is hidden then).
     private func trackBaseInputs() {
         withObservationTracking {
-            _ = primary?.model.cardFrame
+            _ = primary?.model.restingCardFrame
         } onChange: {
             Task { @MainActor [weak self] in
                 self?.trackBaseInputs()
-                self?.refreshBase()
+                self?.refreshBase(cardMoved: true)
             }
         }
     }
 
-    private func refreshBase() {
+    /// `cardMoved`: only the card has moved, the wallpaper is as it was (it's
+    /// re-read on every lock and display change), so a slice that still fits
+    /// is kept without reading the wallpaper store again.
+    private func refreshBase(cardMoved: Bool = false) {
         guard let screen = NSScreen.screens.first, let model = primary?.model,
-              let card = model.cardFrame, !card.isEmpty else { return }
+              let card = model.restingCardFrame, !card.isEmpty else { return }
         let region = card.insetBy(dx: -Self.haloMargin * 1.5, dy: -Self.haloMargin * 1.5)
-        let key = LockWallpaper.key(for: screen, region: region)
+        let halo = card.insetBy(dx: -Self.haloMargin, dy: -Self.haloMargin)
+        if cardMoved, let baseKey, baseKey.haloIsClose(to: halo) { return }
+        let key = LockWallpaper.key(
+            for: screen, region: region, halo: halo,
+            haloRadius: NowPlayingCard.cornerRadius + Self.haloMargin
+        )
+        // The same picture with the card a point or two off: keep the slice.
+        if let key, key.isServed(by: baseKey) { return }
         guard key != baseKey else { return }
         baseKey = key
         baseTask?.cancel()
@@ -535,6 +546,10 @@ private final class LockOverlayModel {
     var base: LockWallpaper.Slice?
     /// Where the card is, in window points from the top-left corner.
     var cardFrame: CGRect?
+    /// Where the card is with artwork mode off, the only time the wallpaper
+    /// copy around it shows: worked out from `cardFrame` while artwork mode
+    /// moves it, so the copy is ready (and doesn't change) as it comes back.
+    var restingCardFrame: CGRect?
     /// Where the lyrics are while they're up, in window points.
     var lyricsFrame: CGRect?
     /// The system's password field, which Inès draws over the artwork.
@@ -559,6 +574,8 @@ private struct LockOverlayView: View {
     let lyrics: LyricsController
     let model: LockOverlayModel
     @AppStorage(SettingsKey.cardStyle) private var style: CardStyle = .default
+    /// The card has settled since artwork mode last changed (see `card`).
+    @State private var coverVideoIsSettled = true
 
     private var artworkIsWallpaper: Bool { wallpaper.showsArtwork }
 
@@ -591,7 +608,7 @@ private struct LockOverlayView: View {
                 }
 
                 if model.showsCard, service.track != nil, model.cardIsRevealed {
-                    card
+                    card(screenHeight: h)
                         .padding(.bottom, (h * (artworkIsWallpaper ? Layout.compactCardBottom : Layout.cardBottom)).rounded())
                         .frame(width: geo.size.width, height: h, alignment: .bottom)
                 }
@@ -601,6 +618,12 @@ private struct LockOverlayView: View {
             .animation(LockCoverScreen.lyricsAnimation, value: showsLyrics)
         }
         .ignoresSafeArea()
+        .task(id: artworkIsWallpaper) {
+            coverVideoIsSettled = false
+            try? await Task.sleep(for: .seconds(NowPlayingCard.modeSettleTime))
+            guard !Task.isCancelled else { return }
+            coverVideoIsSettled = true
+        }
     }
 
     /// The lyrics come with the card, once the artwork is up.
@@ -625,21 +648,16 @@ private struct LockOverlayView: View {
     }
 
     /// The still wallpaper's twin around the card, feathered out so its edge
-    /// never shows even if the system draws it a hair differently.
+    /// never shows even if the system draws it a hair differently. The
+    /// feather is baked into the slice (see `LockWallpaper`): it's drawn as
+    /// is, with no live mask or blur to redo while the card animates.
     @ViewBuilder
     private var base: some View {
-        if let slice = model.base, let card = model.cardFrame {
-            let halo = card.insetBy(dx: -LockScreenController.haloMargin, dy: -LockScreenController.haloMargin)
+        if let slice = model.base {
             Image(nsImage: slice.image)
                 .resizable()
                 .interpolation(.high)
                 .frame(width: slice.frame.width, height: slice.frame.height)
-                .mask(alignment: .topLeading) {
-                    RoundedRectangle(cornerRadius: NowPlayingCard.cornerRadius + LockScreenController.haloMargin, style: .continuous)
-                        .frame(width: halo.width, height: halo.height)
-                        .offset(x: halo.minX - slice.frame.minX, y: halo.minY - slice.frame.minY)
-                        .blur(radius: 15)
-                }
                 .offset(x: slice.frame.minX, y: slice.frame.minY)
                 .id(slice.image)
                 .transition(.opacity)
@@ -649,7 +667,7 @@ private struct LockOverlayView: View {
     }
 
     @ViewBuilder
-    private var card: some View {
+    private func card(screenHeight h: CGFloat) -> some View {
         if let track = service.track {
             NowPlayingCard(
                 track: track,
@@ -657,8 +675,10 @@ private struct LockOverlayView: View {
                 accent: service.accent,
                 isExplicit: service.isExplicit,
                 style: style,
-                // The cover is hidden while it's the wallpaper; don't play it to no one.
-                motion: service.motion(isLive: model.isShown && !artworkIsWallpaper),
+                // The cover is hidden while it's the wallpaper; don't play it
+                // to no one. Coming back, it waits for the card to settle:
+                // starting a player mid-spring costs frames.
+                motion: service.motion(isLive: model.isShown && !artworkIsWallpaper && coverVideoIsSettled),
                 artworkIsWallpaper: artworkIsWallpaper,
                 onArtworkTap: { service.toggleMotionArtwork() },
                 wavesLive: model.isShown,
@@ -666,11 +686,22 @@ private struct LockOverlayView: View {
                 inkDarkness: artworkIsWallpaper && wallpaper.cardIsOnLight ? 1 : 0,
                 lyrics: .init(isOn: lyrics.isEnabled) { lyrics.toggle() }
             ) { service.send($0) }
-            .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { frame in
+            .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { [artworkIsWallpaper] frame in
                 model.cardFrame = frame
+                let resting = Self.restingFrame(of: frame, compact: artworkIsWallpaper, screenHeight: h)
+                if model.restingCardFrame != resting { model.restingCardFrame = resting }
             }
             .transition(.siriBlur)
         }
+    }
+
+    /// The card's frame with artwork mode off, from its frame `card`: in
+    /// artwork mode it's lower and its header shorter.
+    private static func restingFrame(of card: CGRect, compact: Bool, screenHeight h: CGFloat) -> CGRect {
+        guard compact else { return card }
+        let height = card.height + NowPlayingCard.compactHeaderShrink
+        let bottom = h - (h * Layout.cardBottom).rounded()
+        return CGRect(x: card.minX, y: bottom - height, width: card.width, height: height)
     }
 }
 
