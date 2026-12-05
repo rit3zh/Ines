@@ -215,7 +215,7 @@ struct CoverGradient: View {
     var body: some View {
         ZStack {
             Color.black
-            DissolvingImage(image: backdrop.flatMap(SoftBackdrop.image(for:)), duration: 0.8, animated: animatesChanges) { soft in
+            DissolvingImage(image: backdrop.flatMap { SoftBackdrop.image(for: $0) }, duration: 0.8, animated: animatesChanges) { soft in
                 Image(nsImage: soft)
                     .resizable()
                     .interpolation(.high)
@@ -246,7 +246,8 @@ enum SoftBackdrop {
 
     private static let cache = NSMapTable<NSImage, NSImage>.weakToStrongObjects()
     /// Blurs in sRGB, not linear light, as the live blur did.
-    private static let context = CIContext(options: [
+    /// Thread-safe; also used off the main thread by `warmUp`.
+    nonisolated private static let context = CIContext(options: [
         .workingColorSpace: CGColorSpace(name: CGColorSpace.sRGB)!,
         .cacheIntermediates: false,
     ])
