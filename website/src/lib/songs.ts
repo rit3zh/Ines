@@ -1,17 +1,12 @@
-/** The lock screen recordings the hero plays, one per song. */
 export type Song = {
 	id: string;
 	title: string;
 	artist: string;
 	album: string;
-	/** The still cover. */
 	cover: string;
-	/** A recording of Inès's lock screen playing this song. */
 	video: string;
 	poster: string;
-	/** A line about the take. */
 	note: string;
-	/** The page's tint while this song plays (OKLCH hue). */
 	hue: number;
 };
 
