@@ -1,7 +1,7 @@
-import { CallToAction } from "@/components/sections/Closing";
-import { Features } from "@/components/sections/Features";
-import { Hero } from "@/components/sections/Hero";
-import { Lyrics } from "@/components/sections/Lyrics";
+import { CallToAction } from "@/components/sections/closing";
+import { Features } from "@/components/sections/features";
+import { Hero } from "@/components/sections/hero";
+import { Lyrics } from "@/components/sections/lyrics";
 
 export default function Home() {
 	return (
