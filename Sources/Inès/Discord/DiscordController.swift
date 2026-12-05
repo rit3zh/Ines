@@ -66,6 +66,9 @@ final class DiscordController {
     @ObservationIgnored private var retryTask: Task<Void, Never>?
     @ObservationIgnored private var pushTask: Task<Void, Never>?
     @ObservationIgnored private var lastSend = Date.distantPast
+    /// Refusals in a row, for backing off: Discord refuses for a while
+    /// after it starts (it can't vet the app ID before it's online).
+    @ObservationIgnored private var refusals = 0
     @ObservationIgnored private var observers: [NSObjectProtocol] = []
     @ObservationIgnored private var isStarted = false
     @ObservationIgnored private var isPreviewing = false
@@ -147,6 +150,7 @@ final class DiscordController {
         guard !isEnabled || status != .connected else { return }
         isEnabled = true
         UserDefaults.standard.set(true, forKey: SettingsKey.discordEnabled)
+        refusals = 0
         update(reconnect: true)
     }
 
@@ -284,6 +288,7 @@ final class DiscordController {
                     UserDefaults.standard.set(data, forKey: SettingsKey.discordUser)
                 }
                 status = .connected
+                refusals = 0
                 lastSend = .distantPast
                 update()
             } catch {
@@ -296,6 +301,10 @@ final class DiscordController {
                     status = code == 4000
                         ? .failed("Discord doesn’t know the \(app.displayName) app ID.")
                         : .failed("Discord refused the connection.")
+                    // Just after login Discord refuses until it's online, so
+                    // this isn't final: try again, less and less often.
+                    refusals += 1
+                    retry(after: .seconds(min(15 * (1 << min(refusals - 1, 5)), 300)))
                 default:
                     status = .discordClosed
                     retry(after: .seconds(15))
