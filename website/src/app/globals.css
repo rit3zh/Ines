@@ -41,6 +41,13 @@
 		filter: blur(10px);
 	}
 }
+/* Like enter-lift but without the blur: blurring a big dark block smears it. */
+@keyframes soft-rise {
+	0% {
+		opacity: 0;
+		transform: translateY(10px);
+	}
+}
 @keyframes shine {
 	from {
 		transform: translateX(-120%) skewX(-20deg);
