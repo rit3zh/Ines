@@ -1,6 +1,6 @@
 "use client";
 
-import { AnimatePresence, motion } from "motion/react";
+import { motion } from "motion/react";
 import { useEffect, useState } from "react";
 import { site } from "@/lib/site";
 import { cx } from "@/lib/cx";
@@ -24,40 +24,52 @@ export function InstallCommand({ className }: { className?: string }) {
 					<span className="text-page/40 select-none">$ </span>
 					{site.install}
 				</code>
-				<button
+				<motion.button
 					type="button"
+					whileTap={{ scale: 0.88 }}
+					transition={{ type: "spring", stiffness: 500, damping: 28 }}
 					onClick={copy}
 					aria-label={copied ? "Copied" : "Copy install command"}
 					title="Downloads the latest release, puts it in Applications and opens it."
-					className="relative grid size-9 shrink-0 cursor-pointer place-items-center rounded-xl text-page/60 transition-colors duration-300 hover:bg-white/10 hover:text-page"
+					className="relative grid size-9 shrink-0 [&>*]:[grid-area:1/1] cursor-pointer place-items-center rounded-xl text-page/60 transition-colors duration-300 hover:bg-white/10 hover:text-page"
 				>
-					<AnimatePresence initial={false} mode="popLayout">
-						<motion.svg
-							key={copied ? "check" : "copy"}
-							viewBox="0 0 24 24"
-							fill="none"
-							stroke="currentColor"
-							strokeWidth={2}
-							strokeLinecap="round"
-							strokeLinejoin="round"
-							className="size-[17px]"
-							initial={{ opacity: 0, scale: 0.5, filter: "blur(4px)" }}
-							animate={{ opacity: 1, scale: 1, filter: "blur(0px)" }}
-							exit={{ opacity: 0, scale: 0.5, filter: "blur(4px)" }}
-							transition={{ type: "spring", bounce: 0.35, duration: 0.4 }}
-						>
-							{copied ? (
-								<path d="M5 12.5l4.5 4.5L19 7.5" />
-							) : (
-								<>
-									<rect x="8.5" y="8.5" width="12" height="12" rx="2.5" />
-									<path d="M15.5 5.5v-.5a2 2 0 0 0-2-2H5a2 2 0 0 0-2 2v8.5a2 2 0 0 0 2 2h.5" />
-								</>
-							)}
-						</motion.svg>
-					</AnimatePresence>
-				</button>
+					{/* Both icons stay mounted in one cell and crossfade, so nothing jumps. */}
+					<CopyIcon show={!copied}>
+						<rect x="8.5" y="8.5" width="12" height="12" rx="2.5" />
+						<path d="M15.5 5.5v-.5a2 2 0 0 0-2-2H5a2 2 0 0 0-2 2v8.5a2 2 0 0 0 2 2h.5" />
+					</CopyIcon>
+					<CopyIcon show={copied}>
+						<path d="M5 12.5l4.5 4.5L19 7.5" />
+					</CopyIcon>
+				</motion.button>
 			</div>
 		</div>
+	);
+}
+
+function CopyIcon({ show, children }: { show: boolean; children: React.ReactNode }) {
+	return (
+		<motion.svg
+			viewBox="0 0 24 24"
+			fill="none"
+			stroke="currentColor"
+			strokeWidth={2}
+			strokeLinecap="round"
+			strokeLinejoin="round"
+			aria-hidden="true"
+			initial={false}
+			className="size-[17px] will-change-[transform,filter,opacity]"
+			// Blur + scale swap: the outgoing icon shrinks and blurs away while the incoming one
+			// sharpens up from small, both in the same spot so nothing jumps.
+			animate={show ? { opacity: 1, scale: 1, filter: "blur(0px)" } : { opacity: 0, scale: 0.4, filter: "blur(6px)" }}
+			transition={{
+				duration: 0.35,
+				ease: [0.22, 1, 0.36, 1],
+				// The incoming icon waits a beat so the two don't smear together.
+				delay: show ? 0.06 : 0,
+			}}
+		>
+			{children}
+		</motion.svg>
 	);
 }
