@@ -20,3 +20,8 @@ inspo-videos/
 # Screen-capture takes (large)
 recordings/
 Tools/capture/.build/
+
+# Bug-report screen recordings / phone videos
+bug-videos/
+*.mov
+*.MOV
