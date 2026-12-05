@@ -2,45 +2,27 @@
 //  StickyPlayerShader.metal
 //  Inès
 //
-//  The sticky player's artwork in one pass (see `StickyArtworkView`):
-//
-//  • The cover fills the card's width from the top: a square, or taller
-//    for Apple's tall (3:4) cut, as Canapé's player has it. Below it the same
-//    texture is sampled mirrored, so the art runs on down the card with no
-//    seam: a reflection of its own bottom edge, frame for frame when the
-//    cover is animated.
-//  • A progressive blur builds from just above the cover's bottom edge to
-//    the card's foot, sampled from the texture's mip chain with a 16-tap
-//    golden-angle disc (the lock screen's blur, `ArtworkShader.metal`): its
-//    taps are mirrored too, so the blur is as seamless as the art.
-//  • The blurred part sinks into the cover's own floor colour, so the song,
-//    the scrub bar and the transport always read, light cover or dark.
-//  • `mixAmount` crossfades from the previous texture (the last song, or the
-//    still under a new animated cover); a whisper of noise keeps the soft
-//    gradients from banding; the rounded corners are antialiased here.
-//
 
 #include <metal_stdlib>
 using namespace metal;
 
-/// Must match `StickyArtworkView.Uniforms`.
 struct StickyUniforms {
-    float2 viewSize;      // drawable, pixels
-    float coverSide;      // the cover's width (the card's), pixels
-    float cornerRadius;   // pixels
-    float blurRadius;     // at full strength, pixels
-    float blurFrom;       // where the blur starts, pixels from the top
-    float blurTo;         // where it's full, pixels from the top
-    float tintFrom;       // where the floor colour starts rising, pixels from the top
-    float tintAmount;     // how far into it the foot goes
-    float mixAmount;      // 0: previous texture, 1: current
+    float2 viewSize;
+    float coverSide;
+    float cornerRadius;
+    float blurRadius;
+    float blurFrom;
+    float blurTo;
+    float tintFrom;
+    float tintAmount;
+    float mixAmount;
     float opacity;
-    float lift;           // the pointer is over the card: a touch brighter
-    float coverHeightCurrent;   // how tall the current picture is laid, pixels
+    float lift;
+    float coverHeightCurrent;
     float coverHeightPrevious;
     float pad2, pad3;
-    float4 tint;          // the floor colour, rgb
-    float4 cropCurrent;   // the part of the current texture shown: origin xy, size zw (uv)
+    float4 tint;
+    float4 cropCurrent;
     float4 cropPrevious;
 };
 
@@ -80,7 +62,6 @@ static float4 sampleCover(texture2d<float> art, float4 crop, float height, float
     for (int i = 0; i < 16; i++) {
         float t = (float(i) + 0.5) / 16.0;
         float angle = float(i) * 2.39996323;
-        // Offsets in card pixels, mirrored like the art itself.
         float2 offset = float2(cos(angle), sin(angle)) * (sqrt(t) * radius);
         float2 uv = coverUV(p + offset, laid);
         sum += art.sample(stickySampler, crop.xy + uv * crop.zw, level(lod));
@@ -107,7 +88,6 @@ fragment float4 stickyFragment(StickyVertexOut in [[stage_in]],
         return float4(0.0);
     }
 
-    // Eased in, so the cover's face stays crisp until right above its edge.
     float w = smoothstep(u.blurFrom, u.blurTo, p.y);
     w = w * w * (1.6 - 0.6 * w);
     float radius = u.blurRadius * w;
@@ -117,13 +97,11 @@ fragment float4 stickyFragment(StickyVertexOut in [[stage_in]],
         color = mix(sampleCover(previous, u.cropPrevious, u.coverHeightPrevious, p, radius, u), color, u.mixAmount);
     }
 
-    // Sinks into the floor colour towards the foot.
     float floorWeight = smoothstep(u.tintFrom, u.viewSize.y, p.y);
     color.rgb = mix(color.rgb, u.tint.rgb, u.tintAmount * floorWeight);
     color.rgb *= 1.0 - 0.08 * w;
     color.rgb += u.lift * 0.035;
 
-    // ±½ step of noise against banding in the long soft gradients.
     float noise = fract(sin(dot(p, float2(12.9898, 78.233))) * 43758.5453);
     color.rgb += (noise - 0.5) / 255.0;
 
