@@ -3,7 +3,6 @@
 import { motion } from "motion/react";
 import { Reveal } from "../ui";
 
-/** Everything else Inès does, laid out as the B-side of a record. */
 const tracks: { title: string; text: string; time: string }[] = [
 	{ title: "Bars that feel the beat", text: "Level bars beside the song, moving to what's actually playing.", time: "2:41" },
 	{ title: "Heart it, keep it", text: "Like a song from the player and it's in your library.", time: "1:58" },
@@ -33,7 +32,6 @@ export function Features() {
 							transition={{ duration: 0.7, delay: i * 0.05, ease: [0.22, 1, 0.36, 1] }}
 							className="group relative grid grid-cols-[2.25rem_1fr_auto] items-baseline gap-x-4 border-b border-ink/10 py-5 sm:py-6"
 						>
-							{/* The row lights up under the pointer, the way a tracklist does. */}
 							<span
 								aria-hidden="true"
 								className="absolute -inset-x-4 inset-y-1 -z-10 rounded-2xl bg-panel opacity-0 transition-opacity duration-300 group-hover:opacity-100"
@@ -55,7 +53,6 @@ export function Features() {
 	);
 }
 
-/** The record: a dark sleeve with the title on it, the disc peeking out and sliding further on hover. */
 function Sleeve() {
 	return (
 		<div className="group relative mr-[18%] max-w-[400px]">
@@ -84,7 +81,6 @@ function Sleeve() {
 	);
 }
 
-/** "Now playing": three bars bobbing in place of the track number. */
 function Equalizer() {
 	return (
 		<span aria-hidden="true" className="absolute top-1/2 left-0 flex h-3.5 -translate-y-1/2 items-end gap-[3px] opacity-0 transition-opacity duration-200 group-hover:opacity-100">
