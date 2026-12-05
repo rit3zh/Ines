@@ -1,6 +1,6 @@
 import Link from "next/link";
 import { site } from "@/lib/site";
-import { GitHubIcon } from "./Icons";
+import { GitHubIcon } from "./icons";
 
 export function SiteFooter() {
 	return (
@@ -26,7 +26,6 @@ export function SiteFooter() {
 					.
 				</p>
 			</div>
-			{/* The name, huge and faint, sinking into the page. */}
 			<p
 				aria-hidden="true"
 				className="mx-auto -mb-[0.22em] mt-6 max-w-[1100px] bg-gradient-to-b from-panel-strong to-page bg-clip-text text-center text-[29vw] leading-[0.9] font-bold tracking-[-0.06em] text-transparent select-none xl:text-[330px]"
