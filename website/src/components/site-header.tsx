@@ -10,6 +10,8 @@ import { cx } from "@/lib/cx";
 
 export function SiteHeader() {
 	const [scrolled, setScrolled] = useState(false);
+	// Each click on the logo turns the flower's petals a little further round the colour wheel.
+	const [hue, setHue] = useState(0);
 	useEffect(() => {
 		const on = () => setScrolled(window.scrollY > 12);
 		on();
@@ -25,14 +27,15 @@ export function SiteHeader() {
 			)}
 		>
 			<div className="mx-auto flex h-16 w-full max-w-[calc(1260px+12.5vw)] items-center justify-between px-[6.25vw]">
-				<Link href="/" className="group flex animate-header-rise items-center gap-2.5">
+				<Link href="/" onClick={() => setHue((h) => h + 72)} className="group flex animate-header-rise items-center gap-2.5">
 					<Image
 						src="/ines-icon.png"
 						alt=""
 						width={40}
 						height={40}
 						priority
-						className="size-9 drop-shadow-[0_4px_10px_rgb(0_0_0/0.18)] transition-transform duration-700 ease-spring group-hover:rotate-[-14deg] group-hover:scale-110"
+						style={{ filter: `hue-rotate(${hue}deg) saturate(${hue ? 1.15 : 1}) drop-shadow(0 4px 10px rgb(0 0 0 / 0.18))` }}
+						className="size-9 transition-[filter,rotate,scale] [transition-duration:1.1s,700ms,700ms] [transition-timing-function:cubic-bezier(0.4,0,0.2,1),var(--ease-spring),var(--ease-spring)] group-hover:rotate-[-14deg] group-hover:scale-110 group-active:scale-95"
 					/>
 					<span className="text-[22px] font-bold tracking-[-0.02em]">Inès</span>
 				</Link>
