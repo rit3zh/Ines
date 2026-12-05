@@ -65,16 +65,17 @@ struct PrivateGlassView: NSViewRepresentable {
     /// The soft drop shadow; tuned for the card, too heavy for small samples.
     var castsShadow = true
 
-    func makeNSView(context: Context) -> TunedGlassView {
-        let view = TunedGlassView()
+    func makeNSView(context: Context) -> GlassHostView {
+        let host = GlassHostView()
         // The card's type is always white, and several materials go milky under
         // the light appearance — pin dark so the glass reads the same everywhere.
-        view.appearance = NSAppearance(named: .darkAqua)
-        updateNSView(view, context: context)
-        return view
+        host.glass.appearance = NSAppearance(named: .darkAqua)
+        updateNSView(host, context: context)
+        return host
     }
 
-    func updateNSView(_ view: TunedGlassView, context: Context) {
+    func updateNSView(_ host: GlassHostView, context: Context) {
+        let view = host.glass
         // Switching material rebuilds the glass layer tree, so only do it on change.
         if context.coordinator.material != material {
             context.coordinator.material = material
@@ -252,6 +253,108 @@ final class TunedGlassView: NSGlassEffectView {
             if let found = glassBackdrop(in: sublayer) { return found }
         }
         return nil
+    }
+}
+
+// MARK: - Resizing
+
+/// Holds the glass and keeps it from being resized on every frame of an
+/// animated resize (the card going compact when the artwork becomes the
+/// wallpaper, and back).
+///
+/// AppKit rebuilds the glass's whole filter on every resize, and the card's
+/// spring resized it on every frame: a brand-new filter each frame, with the
+/// tuning written back over it (see `GlassFilterHook`). Behind a face the
+/// churn didn't show, but through the clear Liquid lens the whole move
+/// stuttered. Instead the glass keeps its size and is scaled to fit, and is
+/// only rebuilt at its real size when the scale has drifted past
+/// `tolerance` (a handful of times per resize) and once it settles. Scaling
+/// the glass is the same as resizing it for a lens tuned as a fraction of
+/// the height; only the corners squash, by at most `tolerance` (≈½pt).
+final class GlassHostView: NSView {
+    let glass = TunedGlassView()
+
+    /// How far the glass may be stretched before it's rebuilt at size.
+    private static let tolerance: CGFloat = 0.02
+    /// No resize for this long: the move is over, rebuild at the exact size.
+    private static let settleDelay: TimeInterval = 0.12
+    private var settle: DispatchWorkItem?
+
+    override init(frame: NSRect) {
+        super.init(frame: frame)
+        wantsLayer = true
+        autoresizesSubviews = false
+        addSubview(glass)
+    }
+
+    required init?(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
+
+    override func hitTest(_ point: NSPoint) -> NSView? { nil }
+
+    override func setFrameSize(_ newSize: NSSize) {
+        super.setFrameSize(newSize)
+        fit()
+    }
+
+    override func layout() {
+        super.layout()
+        fit()
+    }
+
+    private func fit() {
+        let target = bounds.size
+        let current = glass.frame.size
+        guard target.width > 0, target.height > 0 else { return }
+        guard current != target else {
+            setScale(1, 1)
+            return
+        }
+        let sx = current.width > 0 ? target.width / current.width : 0
+        let sy = current.height > 0 ? target.height / current.height : 0
+        if abs(sx - 1) > Self.tolerance || abs(sy - 1) > Self.tolerance {
+            rebuild()
+        } else {
+            setScale(sx, sy)
+        }
+        settle?.cancel()
+        let work = DispatchWorkItem { [weak self] in self?.rebuild() }
+        settle = work
+        DispatchQueue.main.asyncAfter(deadline: .now() + Self.settleDelay, execute: work)
+    }
+
+    /// The glass at the host's exact size, unscaled.
+    private func rebuild() {
+        CATransaction.begin()
+        CATransaction.setDisableActions(true)
+        if glass.frame != bounds { glass.frame = bounds }
+        setScale(1, 1)
+        CATransaction.commit()
+    }
+
+    /// Stretches the glass (which sits at the origin) to `sx`×`sy` of its
+    /// size, about the origin, whatever the layer's anchor point.
+    private func setScale(_ sx: CGFloat, _ sy: CGFloat) {
+        guard let layer else { return }
+        let transform: CATransform3D
+        if sx == 1, sy == 1 {
+            transform = CATransform3DIdentity
+        } else {
+            // A sublayer transform applies about the anchor point a: a point
+            // p lands at a + M(p − a). For it to land at S·p, M(q) must be
+            // S·q + (S − 1)·a: scale, then shift.
+            let ax = layer.bounds.minX + layer.anchorPoint.x * layer.bounds.width
+            let ay = layer.bounds.minY + layer.anchorPoint.y * layer.bounds.height
+            transform = CATransform3DConcat(
+                CATransform3DMakeScale(sx, sy, 1),
+                CATransform3DMakeTranslation((sx - 1) * ax, (sy - 1) * ay, 0)
+            )
+        }
+        if !CATransform3DEqualToTransform(layer.sublayerTransform, transform) {
+            CATransaction.begin()
+            CATransaction.setDisableActions(true)
+            layer.sublayerTransform = transform
+            CATransaction.commit()
+        }
     }
 }
 
