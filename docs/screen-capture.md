@@ -84,9 +84,13 @@ swiftc -O -parse-as-library Tools/capture/ines-capture.swift -o /tmp/ines-captur
 - **`CGDisplayStream` still works at runtime.** It's obsolete in the SDK but present in CoreGraphics, so
   `dlsym` reaches it (about 56 fps, 2940×1912, '420v' IOSurfaces → HEVC). It's an independent path. Whether
   it survives a lock is what the next take with `record-lock.sh` answers.
-- `Tools/capture/record-lock.sh` runs both while locked: the display stream to `lock-<time>.mov`, and
-  ScreenCaptureKit (with audio) to `lock-<time>-sck<n>.mov`, restarting each time it's cut off. On unlock
-  it prints the length of each file, so the first real take shows which path covers the whole lock.
+- **macOS won't *start* a capture on a locked screen.** Started after the lock, the display stream comes
+  back empty and ScreenCaptureKit fails with "user declined TCCs", even though the same app has Screen
+  Recording permission. Both must already be running when the lock happens.
+- `Tools/capture/record-lock.sh` therefore starts both streams first (frames are discarded), locks the Mac
+  after a 3 s countdown, keeps frames from the lock to the unlock, then saves `lock-<time>.mov` (display
+  stream, video) and `lock-<time>-sck.mov` (ScreenCaptureKit, video + audio, expected to end ~6.5 s in). It
+  prints how many seconds each kept and quits.
 - For a scripted demo instead, the preview flags draw the lock UI in an ordinary window:
   `-InesLockPreview YES` (+ `-InesPreviewLyrics YES`, `-InesPreviewPassword YES`). They use stand-in
   tracks, not what's playing.
