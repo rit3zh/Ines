@@ -1,5 +1,5 @@
 import type { Metadata } from "next";
-import { Accordion } from "@/components/Accordion";
+import { Accordion } from "@/components/accordion";
 import { site } from "@/lib/site";
 
 export const metadata: Metadata = { title: "FAQ" };
