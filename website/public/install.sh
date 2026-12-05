@@ -34,7 +34,8 @@ SRC=("$MOUNT"/*.app)
 osascript -e "quit app id \"$BUNDLE_ID\"" 2>/dev/null || true
 rm -rf "$APP"
 ditto "${SRC[0]}" "$APP"
-xattr -dr com.apple.quarantine "$APP" 2>/dev/null || true
+# Drop quarantine (no Gatekeeper prompt) and any other stray attributes the copy picked up.
+xattr -cr "$APP" 2>/dev/null || true
 
 echo "Done. Opening Inès. Look for it in your menu bar."
 open "$APP"
