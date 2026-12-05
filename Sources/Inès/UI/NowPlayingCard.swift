@@ -102,10 +102,17 @@ struct NowPlayingCard: View {
     /// The cover stepping aside and the titles gliding to the middle (and
     /// back): one spring for both, so they move as one gesture.
     static let modeAnimation = Animation.spring(response: 0.62, dampingFraction: 0.86)
+    /// About when `modeAnimation` has visibly come to rest.
+    static let modeSettleTime: TimeInterval = 0.7
+
+    /// The header while the cover is the wallpaper (as on the reference).
+    private static let compactHeaderHeight: CGFloat = 40
+    /// How much shorter that makes the card.
+    static let compactHeaderShrink: CGFloat = artworkSize - compactHeaderHeight
 
     /// Header height: the cover's, or a compact one while the cover is the
-    /// wallpaper (as on the reference).
-    private var headerHeight: CGFloat { artworkIsWallpaper ? 40 : Self.artworkSize }
+    /// wallpaper.
+    private var headerHeight: CGFloat { artworkIsWallpaper ? Self.compactHeaderHeight : Self.artworkSize }
 
     /// Where the titles may run, as insets inside the header. Beside the
     /// cover they start right after it; in artwork mode they're centred on
@@ -270,6 +277,9 @@ struct MarqueeText: View {
             .mask { edgeMask(offset: offset) }
         }
         .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { boxWidth = $0 }
+        // One piece while the card's layout springs (see `ScrubBar`): the
+        // timeline's ticks mustn't re-place the text on their own.
+        .geometryGroup()
         .onChange(of: text) { start = .now }
         .onChange(of: overflows) { start = .now }
     }
