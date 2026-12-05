@@ -4,10 +4,9 @@ import { motion, type HTMLMotionProps } from "motion/react";
 import Link from "next/link";
 import type { ReactNode } from "react";
 import { site } from "@/lib/site";
-import { AppleIcon, GitHubIcon } from "./Icons";
+import { AppleIcon, GitHubIcon } from "./icons";
 import { cx } from "@/lib/cx";
 
-/** Comes into focus as it scrolls into view: fades, lifts, unblurs. */
 export function Reveal({ children, delay = 0, className, y = 28, ...rest }: { children: ReactNode; delay?: number; y?: number } & HTMLMotionProps<"div">) {
 	return (
 		<motion.div
@@ -23,7 +22,6 @@ export function Reveal({ children, delay = 0, className, y = 28, ...rest }: { ch
 	);
 }
 
-/** Words that blur into focus one after another. */
 export function BlurWords({ text, className, delay = 0, stagger = 0.06 }: { text: string; className?: string; delay?: number; stagger?: number }) {
 	const words = text.split(" ");
 	return (
@@ -38,7 +36,6 @@ export function BlurWords({ text, className, delay = 0, stagger = 0.06 }: { text
 					>
 						{w}
 					</motion.span>
-					{/* The space sits outside the inline-block, so it isn't swallowed. */}
 					{i < words.length - 1 ? " " : null}
 				</span>
 			))}
@@ -60,7 +57,6 @@ export function DownloadButton({ size = "lg", className, light }: { size?: "sm" 
 				className,
 			)}
 		>
-			{/* A sheen that sweeps across on hover. */}
 			<span
 				aria-hidden="true"
 				className={cx(
@@ -92,7 +88,6 @@ export function GitHubButton({ className, compact }: { className?: string; compa
 	);
 }
 
-/** A nav link: a soft frosted pill blurs in behind it on hover. */
 export function NavLink({ href, children }: { href: string; children: ReactNode }) {
 	return (
 		<Link href={href} className="group relative rounded-full px-4 py-2 text-[15px] font-semibold text-ink/70 transition-colors duration-300 hover:text-ink">
