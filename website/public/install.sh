@@ -1,6 +1,6 @@
 #!/bin/bash
 # Installs the latest Inès into /Applications and opens it.
-#   curl -fsSL https://project-ines.thisismyn07.workers.dev/install.sh | bash
+#   curl -fsSL https://ines.rit3zh.dev/install.sh | bash
 set -euo pipefail
 
 DMG_URL="https://github.com/rit3zh/Ines/releases/latest/download/Ines.dmg"
