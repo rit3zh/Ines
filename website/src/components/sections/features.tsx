@@ -103,7 +103,7 @@ function Equalizer() {
 
 function Glyph({ children }: { children: React.ReactNode }) {
 	return (
-		<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2} strokeLinecap="round" strokeLinejoin="round" className="fi size-5 overflow-visible">
+		<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2} strokeLinecap="round" strokeLinejoin="round" className="fi size-[22px] overflow-visible">
 			{children}
 		</svg>
 	);
