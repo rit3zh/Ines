@@ -164,11 +164,27 @@ final class TunedGlassView: NSGlassEffectView {
         reapplySoon()
     }
 
-    /// Now, and again once AppKit has finished its own pass.
+    /// A follow-up `reapply` is queued for the next turn of the run loop.
+    private var reapplyIsQueued = false
+    /// The last, late `reapply`, pushed back by each new call.
+    private var trailingReapply: DispatchWorkItem?
+
+    /// Now, and again once AppKit has finished its own pass. Coalesced: the
+    /// card's resize calls this every frame of its spring, and each call
+    /// used to queue two more passes of its own.
     func reapplySoon() {
         reapply()
-        DispatchQueue.main.async { [weak self] in self?.reapply() }
-        DispatchQueue.main.asyncAfter(deadline: .now() + 0.15) { [weak self] in self?.reapply() }
+        if !reapplyIsQueued {
+            reapplyIsQueued = true
+            DispatchQueue.main.async { [weak self] in
+                self?.reapplyIsQueued = false
+                self?.reapply()
+            }
+        }
+        trailingReapply?.cancel()
+        let trailing = DispatchWorkItem { [weak self] in self?.reapply() }
+        trailingReapply = trailing
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.15, execute: trailing)
     }
 
     private func reapply() {
