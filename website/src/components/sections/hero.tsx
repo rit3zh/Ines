@@ -6,10 +6,9 @@ import { cx } from "@/lib/cx";
 import { useInView, useSongHue } from "@/lib/hooks";
 import { site } from "@/lib/site";
 import { songs } from "@/lib/songs";
-import { appleBody, appleLeaf } from "../Icons";
+import { appleBody, appleLeaf } from "../icons";
 import { BlurWords, DownloadButton, GitHubButton } from "../ui";
 
-/** How long each recording has the stage. */
 const STEP = 7000;
 const ease = [0.22, 1, 0.36, 1] as const;
 
@@ -43,7 +42,6 @@ export function Hero() {
 			<p className="mt-4 animate-enter-lift text-[13px] font-medium text-ink-soft/80 [animation-delay:1050ms]">{site.requirement}</p>
 
 			<div ref={stage} className="relative mt-20 flex w-full max-w-[1196px] animate-enter-lift flex-col items-center [animation-delay:1200ms] sm:mt-24 lg:px-8">
-				{/* A soft glow in the song's colour, breathing behind the laptop. */}
 				<div
 					aria-hidden="true"
 					className="pointer-events-none absolute inset-x-[4%] top-[6%] bottom-[22%] -z-10 rounded-full opacity-80 blur-[80px] sm:blur-[110px]"
@@ -79,10 +77,6 @@ export function Hero() {
 	);
 }
 
-/**
- * "Mac", with the Apple logo before it. On mount the apple springs up out of
- * a blur, then its leaf drops onto the stem and settles with a wobble.
- */
 function AppleMac({ delay = 0 }: { delay?: number }) {
 	return (
 		<span className="inline-flex items-baseline whitespace-nowrap">
@@ -117,7 +111,6 @@ function AppleMac({ delay = 0 }: { delay?: number }) {
 	);
 }
 
-/** A MacBook: the display in its bezel, with the notch, sitting on the lip of the base. */
 function MacBook({ children }: { children: React.ReactNode }) {
 	return (
 		<div className="flex w-full flex-col items-center">
@@ -125,7 +118,6 @@ function MacBook({ children }: { children: React.ReactNode }) {
 				<div className="@container relative aspect-[1470/956] w-full overflow-hidden rounded-t-[11px] rounded-b-[3px] bg-stage sm:rounded-t-[18px] sm:rounded-b-[4px]">
 					{children}
 					<span aria-hidden="true" className="absolute top-0 left-1/2 z-10 h-[3.35%] w-[12.18%] -translate-x-1/2 rounded-b-[0.75cqw] bg-[#0a0a0b]" />
-					{/* The glass: a faint sheen across the top corner. */}
 					<span aria-hidden="true" className="pointer-events-none absolute inset-0 z-10 bg-[linear-gradient(115deg,rgb(255_255_255/0.07)_0%,transparent_28%)]" />
 				</div>
 			</div>
@@ -139,7 +131,6 @@ function MacBook({ children }: { children: React.ReactNode }) {
 	);
 }
 
-/** A song to jump to: its cover spins like a record while it plays, and the pill fills up as the take runs. */
 function SongChip({ active, running, cover, title, onPick }: { active: boolean; running: boolean; cover: string; title: string; onPick: () => void }) {
 	return (
 		<button
@@ -161,7 +152,6 @@ function SongChip({ active, running, cover, title, onPick }: { active: boolean; 
 			) : (
 				<span className="absolute inset-0 -z-10 rounded-full bg-panel transition-colors duration-300 group-hover:bg-panel-strong" />
 			)}
-			{/* eslint-disable-next-line @next/next/no-img-element */}
 			<img
 				src={cover}
 				alt=""
@@ -175,7 +165,6 @@ function SongChip({ active, running, cover, title, onPick }: { active: boolean; 
 	);
 }
 
-/** A highlighter swipe through the lower half of the words, drawn once they've landed. */
 function Marker({ children, delay = 0 }: { children: React.ReactNode; delay?: number }) {
 	return (
 		<span className="relative isolate inline-block whitespace-nowrap">
@@ -191,7 +180,6 @@ function Marker({ children, delay = 0 }: { children: React.ReactNode; delay?: nu
 	);
 }
 
-/** Inès's lock screen, as recorded. The takes are short, so each loops while it has the stage. */
 function LockPane({ index, running }: { index: number; running: boolean }) {
 	const song = songs[index];
 	const video = useRef<HTMLVideoElement>(null);
