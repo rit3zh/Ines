@@ -20,6 +20,7 @@
 //
 
 import AppKit
+import CoreImage
 import ImageIO
 
 enum LockWallpaper {
@@ -28,30 +29,63 @@ enum LockWallpaper {
         var url: URL
         var modified: Date?
         var screenSize: CGSize
+        /// The screen's pixels per point: the slice is decoded at that size.
+        var scale: CGFloat
         /// The area wanted, in screen points from the top-left corner.
         var region: CGRect
+        /// The feathered rounded rect around the card that's kept of it (the
+        /// rest is transparent), in the same coordinates.
+        var halo: CGRect
+        var haloRadius: CGFloat
+
+        /// Close enough that the slice made for `other` serves this one too:
+        /// same picture and screen, and a halo within a few points (it's
+        /// feathered over 15, so nobody can tell).
+        func isServed(by other: Key?) -> Bool {
+            guard let other, url == other.url, modified == other.modified,
+                  screenSize == other.screenSize, scale == other.scale else { return false }
+            return other.haloIsClose(to: halo)
+        }
+
+        func haloIsClose(to other: CGRect) -> Bool {
+            let tolerance: CGFloat = 3
+            return abs(halo.minX - other.minX) <= tolerance && abs(halo.maxX - other.maxX) <= tolerance
+                && abs(halo.minY - other.minY) <= tolerance && abs(halo.maxY - other.maxY) <= tolerance
+        }
     }
 
     /// nil when the screen's wallpaper isn't a plain still image.
-    static func key(for screen: NSScreen, region: CGRect) -> Key? {
+    static func key(for screen: NSScreen, region: CGRect, halo: CGRect, haloRadius: CGFloat) -> Key? {
         guard let url = NSWorkspace.shared.desktopImageURL(for: screen), isStillPicture(url) else { return nil }
         let modified = (try? url.resourceValues(forKeys: [.contentModificationDateKey]))?.contentModificationDate
-        return Key(url: url, modified: modified, screenSize: screen.frame.size, region: region)
+        return Key(
+            url: url, modified: modified, screenSize: screen.frame.size, scale: screen.backingScaleFactor,
+            region: region, halo: halo, haloRadius: haloRadius
+        )
     }
 
     /// A piece of the wallpaper and where it goes, in screen points from the
     /// top-left corner. The crop is snapped to whole image pixels, so `frame`
     /// can sit a fraction of a point off the region asked for; drawing at
     /// exactly `frame` keeps every pixel on its real twin.
+    ///
+    /// Already decoded, at the screen's pixel size, with the halo's feathered
+    /// edge in its alpha: drawing it costs nothing more than any picture, so
+    /// it never holds up an animation (a lazily decoded crop of a 6K
+    /// wallpaper decoded on the main thread the first time it was drawn,
+    /// mid-transition, and a blurred mask was re-blurred every frame).
     struct Slice: @unchecked Sendable {
         var image: NSImage
         var frame: CGRect
     }
 
+    /// How soft the halo's edge is, in points.
+    private static let feather: CGFloat = 15
+
     /// The part of the desktop picture under `key.region`, laid out the way the
     /// lock screen draws it: scaled to fill the whole screen, centred.
     static func slice(for key: Key) async -> Slice? {
-        let result = await Task.detached(priority: .userInitiated) { () -> (CGImage, CGRect)? in
+        await Task.detached(priority: .userInitiated) { () -> Slice? in
             guard let source = CGImageSourceCreateWithURL(key.url as CFURL, nil),
                   // Several images: a dynamic wallpaper that changes over the day.
                   CGImageSourceGetCount(source) == 1,
@@ -84,10 +118,60 @@ enum LockWallpaper {
                 width: crop.width * scale,
                 height: crop.height * scale
             )
-            return (piece, frame)
+            guard let image = render(piece, frame: frame, key: key) else { return nil }
+            return Slice(image: NSImage(cgImage: image, size: frame.size), frame: frame)
         }.value
+    }
 
-        return result.map { Slice(image: NSImage(cgImage: $0.0, size: $0.1.size), frame: $0.1) }
+    /// Draws `piece` (shown at `frame`) into a bitmap at the screen's pixel
+    /// size, through the feathered halo. The picture is drawn by Core
+    /// Graphics in its own colour space, untouched; only the mask goes
+    /// through Core Image, for its blur.
+    private static func render(_ piece: CGImage, frame: CGRect, key: Key) -> CGImage? {
+        let s = key.scale
+        let width = Int((frame.width * s).rounded()), height = Int((frame.height * s).rounded())
+        guard width > 0, height > 0 else { return nil }
+        let bounds = CGRect(x: 0, y: 0, width: width, height: height)
+        let space = piece.colorSpace ?? CGColorSpace(name: CGColorSpace.sRGB)!
+        guard let context = CGContext(
+            data: nil, width: width, height: height, bitsPerComponent: 8, bytesPerRow: 0,
+            space: space.model == .rgb ? space : CGColorSpace(name: CGColorSpace.sRGB)!,
+            bitmapInfo: CGImageAlphaInfo.premultipliedFirst.rawValue | CGBitmapInfo.byteOrder32Little.rawValue
+        ) else { return nil }
+
+        // The halo, in the bitmap's pixels (bottom-left origin).
+        let halo = CGRect(
+            x: (key.halo.minX - frame.minX) * s,
+            y: (frame.maxY - key.halo.maxY) * s,
+            width: key.halo.width * s,
+            height: key.halo.height * s
+        )
+        if let mask = haloMask(halo, radius: key.haloRadius * s, feather: feather * s, in: bounds) {
+            context.clip(to: bounds, mask: mask)
+        }
+        context.interpolationQuality = .high
+        context.draw(piece, in: bounds)
+        return context.makeImage()
+    }
+
+    /// White inside the rounded rect, black outside, blurred between.
+    private static func haloMask(_ rect: CGRect, radius: CGFloat, feather: CGFloat, in bounds: CGRect) -> CGImage? {
+        let shape = CIFilter(name: "CIRoundedRectangleGenerator", parameters: [
+            "inputExtent": CIVector(cgRect: rect),
+            "inputRadius": min(radius, rect.width / 2, rect.height / 2),
+            "inputColor": CIColor.white,
+        ])?.outputImage
+        guard let shape else { return nil }
+        let mask = shape
+            .composited(over: CIImage(color: .black))
+            .cropped(to: bounds)
+            .clampedToExtent()
+            .applyingGaussianBlur(sigma: feather)
+            .cropped(to: bounds)
+        let context = CIContext(options: [.useSoftwareRenderer: false, .cacheIntermediates: false])
+        return context.createCGImage(
+            mask, from: bounds, format: .L8, colorSpace: CGColorSpaceCreateDeviceGray()
+        )
     }
 
     // MARK: - Still or moving
