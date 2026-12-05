@@ -16,3 +16,7 @@ build/
 # Local reference material (not part of the app)
 inspo/
 inspo-videos/
+
+# Screen-capture takes (large)
+recordings/
+Tools/capture/.build/
