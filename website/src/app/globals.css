@@ -1,9 +1,5 @@
 @import "tailwindcss";
 
-/*
- * A warm cream page. `--song-hue` follows the song on the hero's laptop,
- * for the glows that take its colour (it glides between songs).
- */
 @property --song-hue {
 	syntax: "<number>";
 	inherits: true;
@@ -17,7 +13,6 @@
 
 @theme inline {
 	--font-sans: "Allo", system-ui, -apple-system, BlinkMacSystemFont, "Helvetica Neue", sans-serif;
-	/* What the Mac itself draws in: SF Pro on Apple devices. */
 	--font-mac: -apple-system, BlinkMacSystemFont, "SF Pro Text", "SF Pro", "Helvetica Neue", Helvetica, Arial, sans-serif;
 	--font-mono: ui-monospace, "SF Mono", var(--font-geist-mono), monospace;
 
@@ -69,7 +64,6 @@
 		transform: translateY(-14px) rotate(2deg);
 	}
 }
-/* Words that light up as they're sung. */
 @utility sung {
 	display: inline-block;
 	padding-block: 0.12em;
@@ -89,13 +83,11 @@
 	body {
 		@apply bg-page text-ink font-sans antialiased;
 		overflow-x: clip;
-		/* A wash of the song's colour at the very top of the page. */
 		background-image: radial-gradient(70% 520px at 50% -120px, oklch(0.93 0.05 var(--song-hue) / 0.7), transparent);
 		background-repeat: no-repeat;
 		font-variation-settings: "ROND" 30;
 		font-feature-settings: "ss05";
 	}
-	/* A faint paper grain over the cream, under everything else. */
 	body::before {
 		content: "";
 		position: fixed;
