@@ -185,11 +185,16 @@ struct LockCoverScreen: View {
                 .clipShape(RoundedRectangle(cornerRadius: side * 0.045, style: .continuous))
         }
         .frame(width: side, height: side)
-        // Flattened first: `.shadow` on the dissolve's stack would shadow
-        // each layer on its own, so mid-dissolve the shadow doubled up and
-        // snapped back once the old cover was let go.
-        .compositingGroup()
-        .shadow(color: .black.opacity(0.32), radius: 30, y: 14)
+        // The shadow is cast by a plain rounded rect beneath the cover, not
+        // by the cover itself: shadowing the dissolve's stack doubled up
+        // mid-dissolve, and flattening it first re-rendered the whole cover
+        // offscreen on every frame anything moved.
+        .background {
+            RoundedRectangle(cornerRadius: side * 0.045, style: .continuous)
+                .fill(.black)
+                .padding(1)
+                .shadow(color: .black.opacity(0.32), radius: 30, y: 14)
+        }
     }
 }
 
@@ -197,6 +202,11 @@ struct LockCoverScreen: View {
 /// smooth gradient in the cover's colours, softened further and kept a touch
 /// dark so type over it stays readable. Behind the cover screen on the lock
 /// screen, and behind the desktop's cover (`HomeOverlayView`).
+///
+/// The softening is baked into a small picture once per cover (see
+/// `SoftBackdrop`) rather than done by a live `.blur`: a radius-60 blur
+/// over the whole screen was redone on every frame anything in the window
+/// moved, and made the card's springs stutter.
 struct CoverGradient: View {
     var backdrop: NSImage?
     /// A new backdrop dissolves in over the last; false swaps it in place.
@@ -205,13 +215,11 @@ struct CoverGradient: View {
     var body: some View {
         ZStack {
             Color.black
-            DissolvingImage(image: backdrop, duration: 0.8, animated: animatesChanges) { backdrop in
-                Image(nsImage: backdrop)
+            DissolvingImage(image: backdrop.flatMap(SoftBackdrop.image(for:)), duration: 0.8, animated: animatesChanges) { soft in
+                Image(nsImage: soft)
                     .resizable()
                     .interpolation(.high)
                     .scaledToFill()
-                    .saturation(1.15)
-                    .blur(radius: 60, opaque: true)
             }
             LinearGradient(
                 colors: [.black.opacity(0.12), .clear, .black.opacity(0.18)],
@@ -220,6 +228,60 @@ struct CoverGradient: View {
             )
         }
         .clipped()
+    }
+}
+
+/// The backdrop as `CoverGradient` shows it: blown up smoothly, a touch more
+/// saturated, and blurred, the way `.saturation(1.15).blur(radius: 60,
+/// opaque: true)` drew it over a 1512pt-wide screen. Made once per backdrop
+/// and kept for as long as the backdrop is, so it's the same picture every
+/// time it's asked for (the dissolve goes by identity).
+enum SoftBackdrop {
+    /// Pixels on a side: plenty for a gradient this soft.
+    private static let side: CGFloat = 256
+    /// The blur's sigma, as a fraction of the shown side: matched by eye to
+    /// the live `.blur(radius: 60)` on a 1512pt-wide screen, which is a
+    /// little wider than a sigma of 60.
+    private static let blur: CGFloat = 72 / 1512
+
+    private static let cache = NSMapTable<NSImage, NSImage>.weakToStrongObjects()
+    /// Blurs in sRGB, not linear light, as the live blur did.
+    private static let context = CIContext(options: [
+        .workingColorSpace: CGColorSpace(name: CGColorSpace.sRGB)!,
+        .cacheIntermediates: false,
+    ])
+
+    /// Core Image's first render sets up its pipeline (≈20ms): done off the
+    /// main thread at launch, so the first cover screen doesn't pay for it.
+    static func warmUp() {
+        Task.detached(priority: .utility) {
+            let probe = CIImage(color: .black).cropped(to: CGRect(x: 0, y: 0, width: 8, height: 8))
+            _ = context.createCGImage(probe.applyingGaussianBlur(sigma: 2).cropped(to: probe.extent), from: probe.extent)
+        }
+    }
+
+    static func image(for backdrop: NSImage) -> NSImage? {
+        if let soft = cache.object(forKey: backdrop) { return soft }
+        guard let soft = render(backdrop) else { return nil }
+        cache.setObject(soft, forKey: backdrop)
+        return soft
+    }
+
+    private static func render(_ backdrop: NSImage) -> NSImage? {
+        guard let cg = backdrop.cgImage(forProposedRect: nil, context: nil, hints: nil),
+              cg.width > 0, cg.height > 0 else { return nil }
+        let scale = side / CGFloat(max(cg.width, cg.height))
+        let bounds = CGRect(x: 0, y: 0, width: CGFloat(cg.width) * scale, height: CGFloat(cg.height) * scale)
+        let image = CIImage(cgImage: cg)
+            // Clamped first, so the edge pixels don't blend with nothing.
+            .clampedToExtent()
+            .samplingLinear()
+            .transformed(by: CGAffineTransform(scaleX: scale, y: scale))
+            .applyingFilter("CIColorControls", parameters: [kCIInputSaturationKey: 1.15])
+            .applyingGaussianBlur(sigma: blur * side)
+            .cropped(to: bounds)
+        guard let out = context.createCGImage(image, from: bounds) else { return nil }
+        return NSImage(cgImage: out, size: bounds.size)
     }
 }
 
