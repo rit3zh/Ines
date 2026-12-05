@@ -5,13 +5,15 @@ import { SiteHeader } from "@/components/site-header";
 import { site } from "@/lib/site";
 import "./globals.css";
 
+// Icons and the share image come from the file conventions in this folder:
+// favicon.ico, icon.svg, apple-icon.png, opengraph-image.jpg.
 export const metadata: Metadata = {
+	metadataBase: new URL(site.url),
 	title: { default: "Inès · Your Mac has great taste in music", template: "%s · Inès" },
 	description: site.description,
 	keywords: ["macos", "music", "lock screen", "desktop", "album art", "animated", "lyrics", "spotify", "apple music", "mini player"],
 	openGraph: { title: "Inès", description: site.description, type: "website", siteName: "Inès" },
 	twitter: { card: "summary_large_image", title: "Inès", description: site.description },
-	icons: { icon: "/favicon.svg", apple: "/ines-icon.png" },
 };
 
 export const viewport: Viewport = {
