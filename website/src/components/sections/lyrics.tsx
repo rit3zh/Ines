@@ -3,10 +3,9 @@
 import { motion } from "motion/react";
 import { useEffect, useRef, useState } from "react";
 import { useInView } from "@/lib/hooks";
-import { LyricsIcon } from "../Icons";
+import { LyricsIcon } from "../icons";
 import { Eyebrow, Reveal } from "../ui";
 
-/** Lyrics on the lock screen, as recorded on a MacBook. */
 export function Lyrics() {
 	const [ref, inView] = useInView<HTMLDivElement>("0px");
 	const video = useRef<HTMLVideoElement>(null);
@@ -47,7 +46,6 @@ export function Lyrics() {
 							className="absolute inset-0 size-full object-cover transition-[scale] duration-[1.4s] ease-out-quint group-hover:scale-[1.025]"
 						/>
 						<div className="absolute bottom-4 left-4 flex items-center gap-2.5 rounded-full bg-black/25 py-1.5 pr-4 pl-1.5 text-[13px] font-medium text-white/90 backdrop-blur-xl transition-[translate,opacity] duration-500 ease-out-quint sm:bottom-6 sm:left-6 sm:translate-y-2 sm:opacity-0 sm:group-hover:translate-y-0 sm:group-hover:opacity-100">
-							{/* eslint-disable-next-line @next/next/no-img-element */}
 							<img src="/media/covers/once-in-a-long-long-while.jpg" alt="" className="size-6 rounded-full object-cover" />
 							St. Eriksplan · Low Roar
 						</div>
@@ -58,7 +56,6 @@ export function Lyrics() {
 	);
 }
 
-/** Words filling in one after another, as they're sung, again every few seconds. */
 function SungWords({ words, active }: { words: string[]; active: boolean }) {
 	const [run, setRun] = useState(0);
 	useEffect(() => {
