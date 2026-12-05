@@ -16,7 +16,7 @@
 //  visible.
 //
 //  --on-lock [--lock-now] [--dir <folder>] instead records the lock screen,
-//  from the lock to the unlock, into <folder>, once per lock (see
+//  from the lock to the unlock, into <folder>, then quits (see
 //  `LockRecorder`). `record-lock.sh` runs it that way.
 //
 //  Stops after --seconds, or on Ctrl-C / SIGTERM, always finishing the file.
@@ -403,7 +403,7 @@ final class DisplayStreamWriter: @unchecked Sendable {
 }
 
 /// `--on-lock`: records the lock screen, from the lock until the unlock,
-/// once per lock, until Ctrl-C. Each take saves
+/// then saves and quits. A take saves
 ///   lock-<time>.mov       display stream (video only)
 ///   lock-<time>-sck.mov   ScreenCaptureKit (video + audio)
 ///
@@ -438,6 +438,10 @@ final class LockRecorder {
         })
 
         await arm()
+        guard session?.canRecord == true else {
+            log("not locking: nothing can record.")
+            exit(1)
+        }
         if options.lockNow && !test {
             for n in [3, 2, 1] {
                 log("locking in \(n)…")
@@ -474,8 +478,8 @@ final class LockRecorder {
             self.session = nil
             await session.end()
         }
-        await arm()
-        log("ready: lock again for another take, or Ctrl-C to quit.")
+        // One take per run: lock, unlock, saved, done.
+        exit(0)
     }
 
     /// Stops a take in progress, for Ctrl-C.
@@ -532,6 +536,8 @@ final class LockRecorder {
             }
         }
 
+        var canRecord: Bool { display != nil || sck != nil }
+
         func beginRecording() {
             guard began == nil else { return }
             began = .now
@@ -577,6 +583,19 @@ struct Main {
         _ = NSApplication.shared  // AppKit, for hiding apps
 
         if o.onLock {
+            // Screen Recording permission belongs to the app the shell runs
+            // in (Terminal, VS Code…), not to this tool.
+            if !CGPreflightScreenCaptureAccess() {
+                CGRequestScreenCaptureAccess()
+                log("""
+                    no Screen Recording permission for the app this runs in.
+                      System Settings › Privacy & Security › Screen & System Audio Recording:
+                      turn on the terminal app you ran this from (e.g. Terminal), then quit it
+                      (⌘Q), reopen it and run this again.
+                    """)
+                NSWorkspace.shared.open(URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_ScreenCapture")!)
+                exit(1)
+            }
             try? FileManager.default.createDirectory(at: o.dir, withIntermediateDirectories: true)
             let recorder = LockRecorder(options: o)
             await recorder.start()
