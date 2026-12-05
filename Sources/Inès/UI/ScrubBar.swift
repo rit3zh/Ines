@@ -67,6 +67,13 @@ struct ScrubBar: View {
                 }
             }
         }
+        // Moves as one piece when the card around it springs to a new
+        // layout (artwork mode on and off). Without it SwiftUI animates each
+        // label's on-screen position on its own, and a label whose seconds
+        // tick over mid-spring was re-animated by the digit roll's 0.3s
+        // snappy curve: it raced ahead of the bar to its new spot and the
+        // card caught up with it after.
+        .geometryGroup()
         .animation(Self.spring, value: isEditing)
     }
 
