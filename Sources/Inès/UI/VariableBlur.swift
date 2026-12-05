@@ -23,6 +23,10 @@ struct VariableBlur: NSViewRepresentable {
     var edge: VerticalEdge = .top
     /// The share of the height held at full strength before the fade.
     var hold: CGFloat = 0.45
+    /// Rounds the blur's corners (continuous), on the layer itself: cheaper
+    /// than a SwiftUI `clipShape`, whose mask is redrawn whenever the size
+    /// changes (every frame of the card's resize).
+    var cornerRadius: CGFloat = 0
 
     func makeNSView(context: Context) -> VariableBlurView {
         VariableBlurView()
@@ -30,6 +34,7 @@ struct VariableBlur: NSViewRepresentable {
 
     func updateNSView(_ view: VariableBlurView, context: Context) {
         view.configure(radius: radius, edge: edge, hold: hold)
+        view.setCornerRadius(cornerRadius)
     }
 }
 
@@ -57,6 +62,13 @@ final class VariableBlurView: NSView {
 
     override var isFlipped: Bool { true }
     override func hitTest(_ point: NSPoint) -> NSView? { nil }
+
+    func setCornerRadius(_ radius: CGFloat) {
+        guard let layer, layer.cornerRadius != radius else { return }
+        layer.cornerRadius = radius
+        layer.cornerCurve = .continuous
+        layer.masksToBounds = radius > 0
+    }
 
     func configure(radius: CGFloat, edge: VerticalEdge, hold: CGFloat) {
         guard radius != self.radius || edge != self.edge || hold != self.hold || layer?.filters == nil else { return }
