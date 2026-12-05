@@ -4,7 +4,7 @@ import Image from "next/image";
 import Link from "next/link";
 import { useEffect, useState } from "react";
 import { site } from "@/lib/site";
-import { GitHubIcon } from "./Icons";
+import { GitHubIcon } from "./icons";
 import { DownloadButton, NavLink } from "./ui";
 import { cx } from "@/lib/cx";
 
@@ -24,7 +24,6 @@ export function SiteHeader() {
 				scrolled ? "border-ink/[0.07] bg-page/75 backdrop-blur-md backdrop-saturate-150" : "border-transparent bg-transparent",
 			)}
 		>
-			{/* Pinned to the top edge; once the page moves under it, a light frost and a hairline. */}
 			<div className="mx-auto flex h-16 w-full max-w-[calc(1260px+12.5vw)] items-center justify-between px-[6.25vw]">
 				<Link href="/" className="group flex animate-header-rise items-center gap-2.5">
 					<Image
