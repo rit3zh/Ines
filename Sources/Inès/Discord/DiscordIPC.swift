@@ -61,6 +61,8 @@ final class DiscordIPC {
         case handshake = 0, frame = 1, close = 2, ping = 3, pong = 4
     }
 
+    private static let handshakeTimeout: Duration = .seconds(20)
+
     init(clientID: String) {
         self.clientID = clientID
     }
@@ -73,6 +75,14 @@ final class DiscordIPC {
                 let connection = try await open(path)
                 self.connection = connection
                 try await send(.handshake, ["v": 1, "client_id": clientID])
+                // Starting up offline, Discord can sit on the handshake for
+                // a minute or more: give up and let the caller try again.
+                let timeout = Task { [weak connection] in
+                    try? await Task.sleep(for: Self.handshakeTimeout)
+                    guard !Task.isCancelled else { return }
+                    connection?.cancel()
+                }
+                defer { timeout.cancel() }
                 let user = try await awaitReady()
                 listen()
                 return user
