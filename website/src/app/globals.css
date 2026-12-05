@@ -14,7 +14,7 @@
 @theme inline {
 	--font-sans: "Allo", system-ui, -apple-system, BlinkMacSystemFont, "Helvetica Neue", sans-serif;
 	--font-mac: -apple-system, BlinkMacSystemFont, "SF Pro Text", "SF Pro", "Helvetica Neue", Helvetica, Arial, sans-serif;
-	--font-mono: ui-monospace, "SF Mono", var(--font-geist-mono), monospace;
+	--font-mono: ui-monospace, "SF Mono", Menlo, monospace;
 
 	--color-page: #fbf6ec;
 	--color-panel: #f4ecdd;
@@ -139,5 +139,201 @@
 	}
 	to {
 		transform: scaleX(1);
+	}
+}
+
+/* Feature glyphs: each one only moves while its row is hovered. */
+.fi * {
+	transform-box: fill-box;
+	transform-origin: center;
+}
+.group:hover .fi-eq {
+	animation: eq 0.9s ease-in-out infinite;
+}
+.group:hover .fi-heart {
+	animation: fi-beat 1.1s ease-out infinite;
+}
+.fi-line {
+	opacity: 0.3;
+}
+.group:hover .fi-line {
+	animation: fi-light 2.1s ease-in-out infinite both;
+}
+.group:hover .fi-snap {
+	animation: fi-snap 1.8s var(--ease-out-quint) infinite;
+}
+.fi-swap-a {
+	--d: 7px;
+}
+.fi-swap-b {
+	--d: -7px;
+}
+.group:hover :is(.fi-swap-a, .fi-swap-b) {
+	animation: fi-swap 1.8s cubic-bezier(0.65, 0, 0.35, 1) infinite;
+}
+.fi-title {
+	transform-origin: right center;
+}
+.group:hover .fi-title {
+	animation: fi-title 2s var(--ease-out-quint) infinite;
+}
+.group:hover .fi-ping {
+	animation: fi-ping 1.4s var(--ease-out-quint) infinite;
+}
+.fi-moon {
+	transform-origin: 60% 60%;
+}
+.group:hover .fi-moon {
+	animation: fi-rock 2.4s ease-in-out infinite;
+}
+.fi-z {
+	opacity: 0;
+}
+.group:hover .fi-z {
+	animation: fi-z 1.4s ease-out infinite both;
+}
+
+@keyframes fi-beat {
+	0%,
+	60%,
+	100% {
+		transform: scale(1);
+	}
+	15% {
+		transform: scale(1.25);
+	}
+	30% {
+		transform: scale(0.92);
+	}
+	45% {
+		transform: scale(1.12);
+	}
+}
+@keyframes fi-light {
+	0%,
+	100% {
+		opacity: 0.3;
+	}
+	25%,
+	55% {
+		opacity: 1;
+	}
+}
+@keyframes fi-snap {
+	0% {
+		transform: translate(-7px, -7px);
+		opacity: 0;
+	}
+	12% {
+		transform: translate(-7px, -7px);
+		opacity: 1;
+	}
+	55%,
+	85% {
+		transform: translate(0, 0);
+		opacity: 1;
+	}
+	100% {
+		transform: translate(0, 0);
+		opacity: 0;
+	}
+}
+@keyframes fi-swap {
+	0%,
+	15% {
+		transform: translateX(0);
+	}
+	50%,
+	65% {
+		transform: translateX(var(--d));
+	}
+	100% {
+		transform: translateX(0);
+	}
+}
+@keyframes fi-title {
+	0% {
+		transform: scaleX(0);
+	}
+	35%,
+	80% {
+		transform: scaleX(1);
+	}
+	100% {
+		transform: scaleX(0);
+		opacity: 0;
+	}
+}
+@keyframes fi-ping {
+	from {
+		transform: scale(1);
+		opacity: 0.9;
+	}
+	to {
+		transform: scale(2.3);
+		opacity: 0;
+	}
+}
+@keyframes fi-rock {
+	0%,
+	100% {
+		transform: rotate(-8deg);
+	}
+	50% {
+		transform: rotate(8deg);
+	}
+}
+@keyframes fi-z {
+	0% {
+		transform: translate(-1px, 3px) scale(0.6);
+		opacity: 0;
+	}
+	35% {
+		opacity: 1;
+	}
+	100% {
+		transform: translate(2px, -3px) scale(1);
+		opacity: 0;
+	}
+}
+
+/* 404 */
+@keyframes nf-drop {
+	0% {
+		opacity: 0;
+		transform: translateY(-0.4em) rotate(-8deg);
+		filter: blur(12px);
+	}
+}
+@keyframes nf-spin-in {
+	0% {
+		opacity: 0;
+		transform: scale(0.4) rotate(-200deg);
+		filter: blur(14px);
+	}
+}
+@keyframes nf-arm {
+	0% {
+		opacity: 0;
+		transform: rotate(-38deg);
+	}
+	40% {
+		opacity: 1;
+	}
+}
+@keyframes nf-skip {
+	0%,
+	86%,
+	100% {
+		transform: translate(0, 0) rotate(0);
+	}
+	89% {
+		transform: translate(0, -0.035em) rotate(-2deg);
+	}
+	92% {
+		transform: translate(0, 0.015em) rotate(1.5deg);
+	}
+	95% {
+		transform: translate(0, -0.01em) rotate(-0.5deg);
 	}
 }
