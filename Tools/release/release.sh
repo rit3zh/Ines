@@ -70,7 +70,7 @@ xcodebuild archive \
 	-project "$project" -scheme "$scheme" -configuration Release \
 	-destination "generic/platform=macOS" -archivePath "$archive" \
 	MARKETING_VERSION="$version" CURRENT_PROJECT_VERSION="$build_number" \
-	-quiet
+	> "$out/build.log" 2>&1 || { /usr/bin/grep -E 'error:' "$out/build.log" | head -20; fail "Build failed. Full log: $out/build.log"; }
 
 app=( "$archive"/Products/Applications/*.app(N) )
 (( ${#app} == 1 )) || fail "The archive has no app in it."
@@ -91,7 +91,7 @@ if $notarize; then
 	app=$app[1]
 fi
 codesign --verify --deep --strict "$app" || fail "The app's signature doesn't verify."
-print "  $(codesign -dv "$app" 2>&1 | /usr/bin/grep -m1 '^Authority=')"
+print "  $(codesign -dvv "$app" 2>&1 | /usr/bin/grep -m1 '^Authority=')"
 
 step "Making the disk image"
 venv="$root/build/.dmgbuild"
@@ -101,7 +101,7 @@ if [[ ! -x $venv/bin/dmgbuild ]]; then
 fi
 "$venv/bin/dmgbuild" -s "$here/dmg-settings.py" \
 	-D app="$app" -D background="$here/background.tiff" \
-	"Inès" "$dmg" >/dev/null
+	"Inès" "$dmg" > "$out/dmg.log" 2>&1 || { tail -20 "$out/dmg.log"; fail "dmgbuild failed."; }
 
 if $notarize; then
 	step "Notarizing (a few minutes)"
