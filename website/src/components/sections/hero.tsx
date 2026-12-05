@@ -40,7 +40,7 @@ export function Hero() {
 				<DownloadButton />
 				<GitHubButton />
 			</div>
-			<InstallCommand className="mt-6 animate-enter-lift [animation-delay:1050ms]" />
+			<InstallCommand className="mt-6 animate-[soft-rise_0.8s_var(--ease-out-quint)_1050ms_backwards]" />
 			<p className="mt-4 animate-enter-lift text-[13px] font-medium text-ink-soft/80 [animation-delay:1120ms]">{site.requirement}</p>
 
 			<div ref={stage} className="relative mt-20 flex w-full max-w-[1196px] animate-enter-lift flex-col items-center [animation-delay:1200ms] sm:mt-24 lg:px-8">
