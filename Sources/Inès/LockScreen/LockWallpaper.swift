@@ -23,7 +23,8 @@ import AppKit
 import CoreImage
 import ImageIO
 
-enum LockWallpaper {
+/// Pure image work, run off the main thread (see `slice`).
+nonisolated enum LockWallpaper {
     /// Identifies a slice, so it's only re-rendered when something changed.
     struct Key: Equatable {
         var url: URL
