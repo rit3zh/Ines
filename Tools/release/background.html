@@ -1,0 +1,35 @@
+<!doctype html>
+<!-- Source for background.tiff, the DMG window background (600×400 pt).
+     Rendered at 1x and 2x and joined with `tiffutil -cathidpicheck`. -->
+<html>
+<head>
+<meta charset="utf-8">
+<link rel="stylesheet" href="../../website/node_modules/allo-font/allo.css">
+<style>
+	* { box-sizing: border-box; margin: 0; }
+	html, body { background: #fbf6ec; }
+	.card {
+		position: relative; width: 600px; height: 400px; overflow: hidden;
+		background: #fbf6ec radial-gradient(80% 300px at 50% -60px, oklch(0.93 0.05 60 / 0.8), transparent) no-repeat;
+		color: #1f1a15; font-family: "Allo", system-ui, sans-serif;
+		font-variation-settings: "ROND" 30; -webkit-font-smoothing: antialiased;
+	}
+	.card::after {
+		content: ""; position: absolute; inset: 0; opacity: 0.05; mix-blend-mode: multiply;
+		background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='200' height='200'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.9' numOctaves='2' stitchTiles='stitch'/%3E%3CfeColorMatrix values='0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0.9 0'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)'/%3E%3C/svg%3E");
+	}
+	/* Icons sit at (160, 190) and (440, 190); the arrow runs between them. */
+	.arrow { position: absolute; left: 262px; top: 178px; width: 76px; height: 24px; color: #1f1a15; opacity: 0.28; }
+	.hint {
+		position: absolute; left: 0; right: 0; bottom: 46px; text-align: center;
+		font-size: 13px; font-weight: 500; letter-spacing: -0.005em; color: #6e6458;
+	}
+</style>
+</head>
+<body><div class="card">
+	<svg class="arrow" viewBox="0 0 76 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+		<path d="M3 12 H71 M62 4 L71 12 L62 20"/>
+	</svg>
+	<p class="hint">Drag Inès into Applications</p>
+</div></body>
+</html>
