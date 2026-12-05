@@ -8,6 +8,7 @@ import { site } from "@/lib/site";
 import { songs } from "@/lib/songs";
 import { appleBody, appleLeaf } from "../icons";
 import { BlurWords, DownloadButton, GitHubButton } from "../ui";
+import { InstallCommand } from "./install";
 
 const STEP = 7000;
 const ease = [0.22, 1, 0.36, 1] as const;
@@ -39,7 +40,8 @@ export function Hero() {
 				<DownloadButton />
 				<GitHubButton />
 			</div>
-			<p className="mt-4 animate-enter-lift text-[13px] font-medium text-ink-soft/80 [animation-delay:1050ms]">{site.requirement}</p>
+			<InstallCommand className="mt-6 animate-enter-lift [animation-delay:1050ms]" />
+			<p className="mt-4 animate-enter-lift text-[13px] font-medium text-ink-soft/80 [animation-delay:1120ms]">{site.requirement}</p>
 
 			<div ref={stage} className="relative mt-20 flex w-full max-w-[1196px] animate-enter-lift flex-col items-center [animation-delay:1200ms] sm:mt-24 lg:px-8">
 				<div
