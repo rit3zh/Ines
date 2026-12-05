@@ -131,6 +131,7 @@ final class WallpaperController {
 
     func start() {
         guard observers.isEmpty else { return }
+        SoftBackdrop.warmUp()
 
         // An earlier build may have left the desktop picture swapped.
         LeftoverWallpaper.restoreIfNeeded()
