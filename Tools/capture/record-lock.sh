@@ -1,8 +1,7 @@
 #!/bin/zsh
 #
 # Records Inès's lock screen. Run it: it locks the Mac after a 3 s countdown
-# and records. Unlock: it stops and saves to recordings/. Lock again (⌃⌘Q)
-# for another take; Ctrl-C to quit.
+# and records. Unlock it yourself: it stops, saves to recordings/ and quits.
 #
 #   Tools/capture/record-lock.sh
 #
