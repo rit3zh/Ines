@@ -4,7 +4,6 @@ import Image from "next/image";
 import { site } from "@/lib/site";
 import { DownloadButton, Reveal } from "../ui";
 
-/** The last call: the icon, one line, one button. */
 export function CallToAction() {
 	return (
 		<section className="w-full pt-32 pb-8 lg:pt-44">
