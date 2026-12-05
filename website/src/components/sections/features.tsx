@@ -3,15 +3,15 @@
 import { motion } from "motion/react";
 import { Reveal } from "../ui";
 
-const tracks: { title: string; text: string; time: string }[] = [
-	{ title: "Bars that feel the beat", text: "Level bars beside the song, moving to what's actually playing.", time: "2:41" },
-	{ title: "Heart it, keep it", text: "Like a song from the player and it's in your library.", time: "1:58" },
-	{ title: "Lyrics, on time", text: "Synced, line by line, right on the lock screen.", time: "3:12" },
-	{ title: "Drag & snap", text: "Move the cover or the player anywhere. It springs into place.", time: "2:05" },
-	{ title: "Spotify & Apple Music", text: "Play in either one and Inès follows along.", time: "3:30" },
-	{ title: "Menu bar title", text: "What's playing, tucked up beside the clock.", time: "1:44" },
-	{ title: "Discord status", text: "The song and its animated cover, on your profile.", time: "2:27" },
-	{ title: "Rests when hidden", text: "Covered by a window? It stops until you can see it again.", time: "4:03" },
+const tracks: { title: string; text: string; time: string; icon: () => React.JSX.Element }[] = [
+	{ title: "Bars that feel the beat", text: "Level bars beside the song, moving to what's actually playing.", time: "2:41", icon: Equalizer },
+	{ title: "Heart it, keep it", text: "Like a song from the player and it's in your library.", time: "1:58", icon: HeartGlyph },
+	{ title: "Lyrics, on time", text: "Synced, line by line, right on the lock screen.", time: "3:12", icon: LyricsGlyph },
+	{ title: "Drag & snap", text: "Move the cover or the player anywhere. It springs into place.", time: "2:05", icon: SnapGlyph },
+	{ title: "Spotify & Apple Music", text: "Play in either one and Inès follows along.", time: "3:30", icon: SwapGlyph },
+	{ title: "Menu bar title", text: "What's playing, tucked up beside the clock.", time: "1:44", icon: MenuBarGlyph },
+	{ title: "Discord status", text: "The song and its animated cover, on your profile.", time: "2:27", icon: StatusGlyph },
+	{ title: "Rests when hidden", text: "Covered by a window? It stops until you can see it again.", time: "4:03", icon: SleepGlyph },
 ];
 
 export function Features() {
@@ -37,8 +37,15 @@ export function Features() {
 								className="absolute -inset-x-4 inset-y-1 -z-10 rounded-2xl bg-panel opacity-0 transition-opacity duration-300 group-hover:opacity-100"
 							/>
 							<span className="relative text-[15px] font-semibold text-ink-soft/70 tabular-nums">
-								<span className="transition-opacity duration-200 group-hover:opacity-0">{String(i + 1).padStart(2, "0")}</span>
-								<Equalizer />
+								<span className="inline-block transition-[opacity,scale,filter] duration-300 ease-out-quint group-hover:scale-75 group-hover:opacity-0 group-hover:blur-[3px]">
+									{String(i + 1).padStart(2, "0")}
+								</span>
+								<span
+									aria-hidden="true"
+									className="absolute top-1/2 left-0 flex -translate-y-1/2 scale-50 text-accent-deep opacity-0 blur-[3px] transition-[opacity,scale,filter] duration-500 ease-spring group-hover:scale-100 group-hover:opacity-100 group-hover:blur-none"
+								>
+									<t.icon />
+								</span>
 							</span>
 							<div>
 								<p className="text-[19px] leading-tight font-semibold tracking-[-0.015em] sm:text-[21px]">{t.title}</p>
@@ -81,12 +88,94 @@ function Sleeve() {
 	);
 }
 
+// Each track swaps its number for its own little animated glyph on hover.
+// The motion lives in globals.css (.fi-*) and only runs while the row is hovered.
+
 function Equalizer() {
 	return (
-		<span aria-hidden="true" className="absolute top-1/2 left-0 flex h-3.5 -translate-y-1/2 items-end gap-[3px] opacity-0 transition-opacity duration-200 group-hover:opacity-100">
+		<span className="flex h-3.5 items-end gap-[3px]">
 			{[0, 0.25, 0.1].map((d, i) => (
-				<span key={i} className="h-full w-[3px] origin-bottom animate-[eq_0.9s_ease-in-out_infinite] rounded-full bg-accent-deep" style={{ animationDelay: `-${d * 2}s` }} />
+				<span key={i} className="fi-eq h-full w-[3px] origin-bottom rounded-full bg-current [transform:scaleY(0.5)]" style={{ animationDelay: `-${d * 2}s` }} />
 			))}
 		</span>
+	);
+}
+
+function Glyph({ children }: { children: React.ReactNode }) {
+	return (
+		<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2} strokeLinecap="round" strokeLinejoin="round" className="fi size-5 overflow-visible">
+			{children}
+		</svg>
+	);
+}
+
+function HeartGlyph() {
+	return (
+		<Glyph>
+			<path
+				className="fi-heart"
+				fill="currentColor"
+				d="M12 20.3s-7.8-4.6-7.8-10.4A4.3 4.3 0 0 1 12 7.4a4.3 4.3 0 0 1 7.8 2.5c0 5.8-7.8 10.4-7.8 10.4Z"
+			/>
+		</Glyph>
+	);
+}
+
+function LyricsGlyph() {
+	return (
+		<Glyph>
+			<path className="fi-line" d="M4 7h16" />
+			<path className="fi-line [animation-delay:0.35s]" d="M4 12h11" />
+			<path className="fi-line [animation-delay:0.7s]" d="M4 17h14" />
+		</Glyph>
+	);
+}
+
+function SnapGlyph() {
+	return (
+		<Glyph>
+			<rect x="10" y="10" width="10" height="10" rx="2.5" strokeDasharray="2.6 2.6" strokeWidth={1.6} opacity={0.55} />
+			<rect className="fi-snap" x="10" y="10" width="10" height="10" rx="2.5" fill="currentColor" />
+		</Glyph>
+	);
+}
+
+function SwapGlyph() {
+	return (
+		<Glyph>
+			<circle className="fi-swap-a" cx="8.5" cy="12" r="5" fill="currentColor" />
+			<circle className="fi-swap-b" cx="15.5" cy="12" r="5" />
+		</Glyph>
+	);
+}
+
+function MenuBarGlyph() {
+	return (
+		<Glyph>
+			<rect x="3" y="4.5" width="18" height="15" rx="3" />
+			<path d="M3 9h18" />
+			<path className="fi-title" d="M12 6.75h5.5" strokeWidth={1.6} />
+		</Glyph>
+	);
+}
+
+function StatusGlyph() {
+	return (
+		<Glyph>
+			<circle cx="10.5" cy="8.5" r="3.5" />
+			<path d="M3.5 20c.6-3.6 3.4-5.8 7-5.8 1.3 0 2.4.3 3.4.8" />
+			<circle className="fi-ping" cx="18.5" cy="18" r="2.6" strokeWidth={1.4} />
+			<circle cx="18.5" cy="18" r="2.6" fill="currentColor" stroke="none" />
+		</Glyph>
+	);
+}
+
+function SleepGlyph() {
+	return (
+		<Glyph>
+			<path className="fi-moon" d="M19 14.6A7.5 7.5 0 1 1 9.4 5a6 6 0 0 0 9.6 9.6Z" fill="currentColor" />
+			<path className="fi-z" d="M15.5 2.5h3l-3 3h3" strokeWidth={1.5} />
+			<path className="fi-z [animation-delay:0.7s]" d="M20 6.5h2l-2 2h2" strokeWidth={1.3} />
+		</Glyph>
 	);
 }
